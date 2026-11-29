@@ -1,11 +1,11 @@
-const CACHE_NAME = "progretech-mesh-shell-v29-account-fleet";
+const CACHE_NAME = "progretech-mesh-shell-v30-scroll-copy";
 // Retain the prior cache marker for release-contract and rollback checks.
 const LEGACY_CACHE_NAME = "progretech-mesh-shell-v13-all-avatars";
 const SHELL_ASSETS = [
   "/static/css/app.css?v=mesh-account-fleet-v28",
   "/static/analytics/analytics-consent.js",
   "/static/analytics/analytics-consent.css",
-  "/static/js/app.js?v=mesh-account-fleet-v28",
+  "/static/js/app.js?v=mesh-scroll-copy-v30",
   "/static/js/avatars.js?v=moxy-teal-20261007",
   "/static/js/agent-management.js",
   "/static/js/onboarding.js?v=mesh-account-fleet-v29",

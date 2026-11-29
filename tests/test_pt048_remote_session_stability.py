@@ -14,7 +14,7 @@ class TestPT048RemoteSessionStability(unittest.TestCase):
 
     def test_ide_copy_uses_compatible_clipboard_helper(self):
         self.assertIn("const copied = await copyTextCompatible(setup);", self.js)
-        self.assertIn("Copy this IDE relay setup manually", self.js)
+        self.assertIn("Copy these setup instructions into Notepad", self.js)
 
     def test_monitor_uses_bounded_backoff(self):
         self.assertIn("function monitorReconnectDelay(attempt)", self.js)

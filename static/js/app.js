@@ -866,13 +866,16 @@
   }
 
   function rerenderFilteredEvents() {
+    const previousTop = eventList.scrollTop;
+    const followLatest = terminalAtBottom();
     eventList.innerHTML = "";
     const items = liveEvents.filter(eventMatchesFilters);
     if (!items.length) {
       eventList.innerHTML = '<div class="empty-stream">No events match the current filters.</div>';
       return;
     }
-    items.slice(-30).forEach((message) => appendLiveEvent(message, false));
+    items.slice(-30).forEach((message) => appendLiveEvent(message, false, false));
+    eventList.scrollTop = followLatest ? eventList.scrollHeight : previousTop;
   }
 
   async function requestSafeAction(actionType) {
@@ -985,11 +988,11 @@
       .replaceAll('"',"&quot;").replaceAll("'","&#039;");
   }
 
-  function showToast(message) {
+  function showToast(message, duration = 2800) {
     toast.textContent = message;
     toast.classList.add("show");
     clearTimeout(showToast.timer);
-    showToast.timer = setTimeout(() => toast.classList.remove("show"), 2800);
+    showToast.timer = setTimeout(() => toast.classList.remove("show"), duration);
   }
 
   function trustLabel(state) {
@@ -1132,10 +1135,10 @@
     ].join("\n");
     const copied = await copyTextCompatible(setup);
     if (copied) {
-      showToast("Account API relay copied. Discover all your enrolled agents in an OpenAI-compatible client.");
+      showToast("API relay setup instructions copied to your clipboard. Paste them into Notepad or another text editor to find your Mesh URL and API key, then copy those values into your app.", 10000);
       return;
     }
-    window.prompt("Clipboard access is unavailable. Copy this IDE relay setup manually:", setup);
+    window.prompt("Clipboard access is unavailable. Copy these setup instructions into Notepad or another text editor to find your Mesh URL and API key:", setup);
   }
 
   async function claimLegacyAgentOwnership(agentId) {
@@ -1736,7 +1739,12 @@
     item.appendChild(card);
   }
 
-  function appendLiveEvent(message, track = true) {
+  function terminalAtBottom() {
+    return eventList.scrollHeight - eventList.clientHeight - eventList.scrollTop <= 32;
+  }
+
+  function appendLiveEvent(message, track = true, follow = true) {
+    const followLatest = follow && terminalAtBottom();
     if (track) {
       liveEvents.push(message);
       if (liveEvents.length > 160) liveEvents = liveEvents.slice(-160);
@@ -1772,7 +1780,7 @@
     if (type === "message_response" && track) speakAgentReply(message.message || "");
 
     while (eventList.children.length > 80) eventList.firstElementChild.remove();
-    eventList.lastElementChild?.scrollIntoView({block:"nearest"});
+    if (followLatest) eventList.scrollTop = eventList.scrollHeight;
   }
 
   let roleMonitorPending=false;
