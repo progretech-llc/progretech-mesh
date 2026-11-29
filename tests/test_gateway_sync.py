@@ -92,3 +92,15 @@ class SyncTests(unittest.TestCase):
         self.assertNotIn('device_credential',response.get_data(as_text=True))
         self.assertEqual(client.get('/sync-update').status_code,200)
         self.assertEqual(client.get('/api/distribution/platform/update-helper').status_code,200)
+
+
+def test_all_native_connectors_receive_supported_update_instructions():
+    from mesh_sync import update_prompt
+    from pathlib import Path
+    root=Path(__file__).parents[1]
+    latest={'fingerprint':'a'*64,'bundle_sha256':'b'*64,'helper_sha256':'c'*64}
+    for platform in ('mixed','codex','harness','hermes'):
+        prompt=update_prompt('https://mesh.example',{'id':'owned-gateway','platform':platform},latest,root)
+        assert '/api/distribution/platform/update-helper' in prompt
+        assert '--apply' in prompt
+        assert 'Never print or upload secrets or re-enroll' in prompt

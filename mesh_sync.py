@@ -28,7 +28,7 @@ def update_prompt(origin, host, latest, root):
         'Wait for active agent jobs to finish. Identify the existing connector/provider and supervisor before stopping only the Mesh integration for the update. Preserve custom changes; review the changed-file list before applying.',
         f'Target Mesh integration fingerprint: {latest["fingerprint"]}.',
         f'Host bundle: {origin}/api/distribution/host/bundle ; SHA-256 {latest["bundle_sha256"]}.']
-    if platform in {'hermes','opencode','openwebui','openai'}:
+    if platform in {'hermes','opencode','openwebui','openai','mixed','codex','harness'}:
         common += [f'Download {origin}/api/distribution/platform/update-helper to a private temporary directory as mesh-platform-update-v1.py. Verify SHA-256 {latest["helper_sha256"]} BEFORE executing it.',
             'Locate the existing platform state directory (normally ~/.progretech-mesh/platform) containing connector.json, source and venv. Do not recreate its configuration.',
             f'Run python3 mesh-platform-update-v1.py --state <existing-state-directory> --sha256 {latest["bundle_sha256"]} to review the files. Stop the existing Mesh connector through its actual supervisor, then run the same command with --apply.',

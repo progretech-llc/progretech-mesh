@@ -87,3 +87,31 @@ class NativeCollaborationTests(unittest.TestCase):
         self.assertEqual(response['payload']['room'],'group')
         self.assertEqual(len(c.control(self.worker,'communication.get',{})['conversation']['events']),2)
         self.assertEqual(c.control(self.gateway,'communication.get',{})['conversation']['events'],[])
+
+    def test_factory_job_preserves_full_mission_instructions_without_polluting_human_chat(self):
+        c=self.connector;calls=[]
+        def complete(runtime,body):
+            calls.append((runtime,body))
+            return {'choices':[{'message':{'content':'{"action":"complete","text":"done","evidence":"observed"}'}}]}
+        with patch.object(c.platform,'complete',side_effect=complete):
+            job=c.runtime.chat(self.worker,'FULL MISSION: task ID, role, approval and response schema',owner_text='Owner brief',mission=True)
+            for _ in range(100):
+                if c.runtime.get(self.worker,job['job_id'])['done']:break
+                time.sleep(.01)
+        self.assertTrue(c.runtime.get(self.worker,job['job_id'])['done'])
+        self.assertEqual(calls[0][0],'reviewer_9')
+        self.assertEqual(calls[0][1]['messages'][0]['content'],'FULL MISSION: task ID, role, approval and response schema')
+        self.assertEqual(c.control(self.worker,'communication.get',{})['conversation']['events'],[])
+
+    def test_preflight_is_inventory_only_and_never_resumes_queued_work(self):
+        from gateway.platform_gateway import main
+        config_file=self.home/'connector.json';config_file.write_text(json.dumps(self.config))
+        before={str(p):p.read_bytes() for p in (self.home/'.progretech-mesh').rglob('*') if p.is_file()}
+        with patch('sys.argv',['platform_gateway','--config',str(config_file),'--check']), \
+             patch('pathlib.Path.home',return_value=self.home), \
+             patch('gateway.platform_gateway.Connector',side_effect=AssertionError('preflight started the connector')), \
+             patch('sys.stdout',new_callable=io.StringIO) as output:
+            main()
+        self.assertTrue(json.loads(output.getvalue())['ok'])
+        after={str(p):p.read_bytes() for p in (self.home/'.progretech-mesh').rglob('*') if p.is_file()}
+        self.assertEqual(before,after)

@@ -8,11 +8,91 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import venv
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 import zipfile
 import io
+
+
+_PYTHON_READY = 'mesh-platform-python-ready-v1'
+_REEXEC_DIGEST = 'MESH_PLATFORM_BOOTSTRAP_REEXEC_SHA256'
+_PYTHON_PROBE = """import sys
+if sys.version_info < (3, 10):
+    raise SystemExit(1)
+import venv, ensurepip, mmap, ssl, zlib
+if not callable(getattr(venv, 'EnvBuilder', None)) or not ensurepip.version():
+    raise SystemExit(1)
+mapping = mmap.mmap(-1, 1)
+mapping.close()
+print('mesh-platform-python-ready-v1')
+"""
+
+
+def _qualified_python(executable):
+    """Probe standard-library support without creating a venv or installing."""
+    try:
+        result = subprocess.run([str(executable), '-I', '-c', _PYTHON_PROBE],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding='utf-8', errors='replace', timeout=15)
+        return result.returncode == 0 and result.stdout.strip() == _PYTHON_READY
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _standard_pythons():
+    # Only local Python executables: no shell, package manager, launcher that
+    # could install Python, runtime-provider changes, or downloaded interpreter.
+    candidates = [getattr(sys, '_base_executable', None),
+                  shutil.which('python3'), shutil.which('python')]
+    if os.name != 'nt':
+        candidates.extend(['/usr/bin/python3', '/usr/local/bin/python3'])
+    seen = {os.path.realpath(sys.executable)}
+    for candidate in candidates:
+        if not candidate:
+            continue
+        path = Path(candidate).expanduser()
+        resolved = os.path.realpath(path)
+        if resolved in seen or not path.is_file():
+            continue
+        seen.add(resolved)
+        # Windows Store aliases may open an installer instead of running a
+        # local interpreter. An existing conventional installation is required.
+        if os.name == 'nt' and 'windowsapps' in str(path).lower().split(os.sep):
+            continue
+        yield str(path.resolve())
+
+
+def ensure_python_runtime():
+    """Qualify Python before reading credentials or changing a Mesh install.
+
+    Agent-managed embedded Python can run this helper while lacking extensions
+    needed by venv/pip. Reexecute these same verified bytes under an existing
+    complete local Python, preserving the helper arguments and native services.
+    """
+    helper = Path(__file__).resolve()
+    expected = os.environ.get(_REEXEC_DIGEST)
+    if expected and hashlib.sha256(helper.read_bytes()).hexdigest() != expected:
+        raise SystemExit('Mesh bootstrap changed during Python selection. Verify the helper and run it again; no Mesh installation was changed.')
+    if _qualified_python(sys.executable):
+        return
+    if not expected:
+        digest = hashlib.sha256(helper.read_bytes()).hexdigest()
+        for executable in _standard_pythons():
+            if not _qualified_python(executable):
+                continue
+            env = dict(os.environ, **{_REEXEC_DIGEST: digest})
+            # The -I probe intentionally ignores these variables. The selected
+            # standard interpreter must run the helper under the same conditions.
+            for key in ('PYTHONHOME', 'PYTHONPATH', '__PYVENV_LAUNCHER__'):
+                env.pop(key, None)
+            try:
+                os.execve(executable, [executable, str(helper), *sys.argv[1:]], env)
+            except OSError:
+                continue
+    raise SystemExit('Mesh requires a complete Python 3.10+ with venv, ensurepip, mmap, ssl and zlib. '
+        'Run this verified helper with an existing standard Python installation (for example /usr/bin/python3), '
+        'or install the missing Python components using your normal system administration process. '
+        'No Mesh source, private configuration, or working service was changed.')
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -30,6 +110,8 @@ def private(path, data):
 
 
 def main():
+    ensure_python_runtime()
+    import venv
     parser = argparse.ArgumentParser(description=__doc__)
     identity = parser.add_mutually_exclusive_group(required=True)
     identity.add_argument('--enrollment-file', type=Path)

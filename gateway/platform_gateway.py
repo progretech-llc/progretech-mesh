@@ -73,7 +73,14 @@ class Runtime:
                 guard=kwargs.get('admission')
                 if guard:guard(ident)
                 if self.jobs[ident].get('cancel_requested'):raise ValueError('mesh_chatter_cancelled')
-                result = self.converse(agent,kwargs['owner_text']) if 'owner_text' in kwargs else self.complete(agent, {'messages': [{'role': 'user', 'content': text}]})
+                # Factory coordination requires the full bounded mission prompt.
+                # Keep it out of the independent human conversation transcript.
+                if kwargs.get('mission'):
+                    result = self.complete(agent, {'messages': [{'role': 'user', 'content': text}]})
+                elif 'owner_text' in kwargs:
+                    result = self.converse(agent, kwargs['owner_text'])
+                else:
+                    result = self.complete(agent, {'messages': [{'role': 'user', 'content': text}]})
                 reply = result['choices'][0]['message'].get('content')
                 if not isinstance(reply, str):
                     raise ValueError('runtime_returned_no_text')
@@ -397,11 +404,21 @@ def main():
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
-    connector = Connector(json.loads(args.config.read_text()), config_file=args.config)
+    config = json.loads(args.config.read_text())
     if args.check:
-        print(json.dumps(connector.roster()))
-    else:
-        connector.run()
+        # Qualification must never resume queued work or reset chat consent.
+        from gateway.native_collaboration import NativeConversations
+        from gateway.native_history import NativeHistory
+        if not __import__('re').fullmatch(r'[A-Za-z0-9_-]{1,48}', str(config.get('agent_id', ''))):
+            raise ValueError('invalid_gateway_id')
+        platform = Platform(config)
+        rows = platform.discover()
+        prime = runtime_key(config['prime'])
+        if not platform.rows.get(prime, {}).get('enabled'):
+            raise ValueError('enabled_prime_agent_required')
+        print(json.dumps({'ok': True, 'platform': platform.kind, 'agents': rows}))
+        return
+    Connector(config, config_file=args.config).run()
 
 
 if __name__ == '__main__':
