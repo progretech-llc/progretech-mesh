@@ -1,5 +1,6 @@
 """Account-owned removal independent of the remote runtime's health."""
 from flask import current_app
+import threading
 
 REMOVED_AGENT_IDS = set()
 
@@ -22,10 +23,13 @@ def remove_owned_agent(agent_id, owner, registry, gateways):
         registry.pop(aid, None)
         socket = gateways.pop(aid, None)
         if socket:
-            try:
-                socket.close()
-            except (RuntimeError, OSError):
-                pass
+            # Broken transports cannot delay an account-owned membership change.
+            def close_transport(target=socket):
+                try:
+                    target.close()
+                except Exception:
+                    pass
+            threading.Thread(target=close_transport, daemon=True, name='mesh-removed-transport').start()
     if store is not None:
         store.save(registry)
     return {'id': agent_id, 'name': record.get('name', agent_id), 'ids': sorted(removed)}

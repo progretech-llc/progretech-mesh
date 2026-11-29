@@ -243,8 +243,13 @@ class Platform:
         reply = result.stdout.strip()
         if self.kind == 'codex':
             events = [json.loads(line) for line in reply.splitlines() if line.startswith('{')]
-            reply = '\n'.join(e.get('item', {}).get('text', '') for e in events
-                              if e.get('type') == 'item.completed' and e.get('item', {}).get('type') == 'agent_message')
+            answers = [e.get('item', {}).get('text', '') for e in events
+                       if e.get('type') == 'item.completed' and e.get('item', {}).get('type') == 'agent_message'
+                       and isinstance(e.get('item', {}).get('text'), str) and e['item']['text'].strip()]
+            # Codex emits progress commentary as separate agent_message items.
+            # The final item is the answer; mixing commentary into it corrupts
+            # structured Factory decisions and OpenAI-compatible completions.
+            reply = answers[-1] if answers else ''
         if self.kind == 'opencode':
             events = [json.loads(line) for line in reply.splitlines() if line.startswith('{')]
             if any(e.get('type') == 'error' for e in events):

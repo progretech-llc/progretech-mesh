@@ -53,3 +53,23 @@ def test_remove_office_ui_never_disables_or_hides_based_on_gateway_or_orchestrat
     assert '<button data-office-remove="${escapeHtml(agent.id)}">Remove from office</button>' in source
     assert "removal?'/management':'/office'" in source
     assert "{action:'enrollment.remove',args:{}}" in source
+
+
+def test_dead_transport_cleanup_cannot_block_or_fail_removal():
+    import threading,time
+    REMOVED_AGENT_IDS.clear()
+    app=Flask(__name__);entered=threading.Event();release=threading.Event()
+    class BrokenTransport:
+        def close(self):
+            entered.set();release.wait(1)
+            raise ValueError('transport is already unusable')
+    registry={'a':{'id':'a','owner_id':'owner'}};sockets={'a':BrokenTransport()}
+    try:
+        start=time.monotonic()
+        with app.app_context():result=remove_owned_agent('a','owner',registry,sockets)
+        assert time.monotonic()-start < .5
+        assert result['id']=='a' and not registry and not sockets
+        assert entered.wait(1)
+        assert 'a' in REMOVED_AGENT_IDS
+    finally:
+        release.set();REMOVED_AGENT_IDS.clear()

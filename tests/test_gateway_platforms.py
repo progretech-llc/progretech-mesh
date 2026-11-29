@@ -248,3 +248,19 @@ class GatewaySelectionTests(unittest.TestCase):
         activate(rows, sockets, 'old')
         activate(rows, sockets, 'new')
         self.assertTrue(rows['new']['gateway_active'])
+
+
+def test_codex_relay_uses_final_answer_without_progress_commentary(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from gateway.platforms import Platform
+    root=tmp_path/'.codex';root.mkdir();(root/'config.toml').write_text('model = "native-codex-model"\n')
+    platform=Platform({'platform':'codex','workspace':str(tmp_path),'native_id':'default'},tmp_path)
+    platform.discover()
+    final='{"action":"complete","text":"actual result","evidence":"checked native receipt"}'
+    events=[{'type':'item.completed','item':{'type':'agent_message','text':'I will check the scheduled task.'}},
+            {'type':'item.completed','item':{'type':'command_execution','output':'observed clock'}},
+            {'type':'item.completed','item':{'type':'agent_message','text':final}}]
+    monkeypatch.setattr('gateway.platforms.shutil.which',lambda *a,**kw:'/qualified/codex')
+    monkeypatch.setattr('gateway.platforms.subprocess.run',lambda *a,**kw:SimpleNamespace(returncode=0,stdout='\n'.join(json.dumps(e) for e in events),stderr=''))
+    result=platform.complete('default',{'messages':[{'role':'user','content':'Verify scheduled delivery'}]})
+    assert result['choices'][0]['message']['content']==final
