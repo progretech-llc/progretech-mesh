@@ -14,3 +14,8 @@ packaging/runtime-cache/
 
 node_modules/
 instance/
+
+# Local IDE and execution state
+.idea/
+.run/
+sdlc-receipt.json
