@@ -109,6 +109,39 @@ class PlatformTests(unittest.TestCase):
         self.assertTrue(snapshot['runtimeReady'])
         self.assertEqual({a['runtime_id'] for a in snapshot['agents']}, {a['runtime_id'] for a in agents})
 
+    @unittest.skipUnless(shutil.which('node'), 'Factory board requires host Node.js')
+    def test_board_readiness_follows_selected_native_director_admission(self):
+        connector=Connector(self.config,self.home)
+        gateway=connector.gateway
+        connector.runtime.busy.add('progre')
+        snapshot=connector.control(gateway,'factory.office',{'operation':'snapshot','args':{}})['snapshot']
+        self.assertFalse(snapshot['nativeRuntimeReady'])
+        self.assertFalse(snapshot['runtimeReady'])
+        self.assertEqual(snapshot['nativeAdmissionReason'],'mesh_agent_busy')
+        connector.runtime.busy.clear()
+        snapshot=connector.control(gateway,'factory.office',{'operation':'snapshot','args':{}})['snapshot']
+        self.assertTrue(snapshot['nativeRuntimeReady'])
+
+    @unittest.skipUnless(shutil.which('node'), 'Factory board requires host Node.js')
+    def test_future_native_activity_queues_without_starting_and_resumes_after_refresh(self):
+        from datetime import datetime,timedelta,timezone
+        connector=Connector(self.config,self.home)
+        gateway=connector.gateway
+        task=connector.control(gateway,'factory.office',{'operation':'task.create','args':{
+            'title':'Later activity','description':'Explicit owner schedule','assignee':'','dependsOn':[],'needsApproval':False}})['result']['id']
+        due=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()
+        with patch('control_center.office_native._schedule') as scheduler:
+            result=connector.control(gateway,'factory.office',{'operation':'task.schedule','args':{'id':task,'at':due}})
+            scheduler.assert_called_once()
+            connector.refresh()
+            self.assertGreaterEqual(scheduler.call_count,2)
+        saved=next(t for t in result['snapshot']['tasks'] if t['id']==task)
+        self.assertTrue(saved['queued']);self.assertFalse(saved['running'])
+        with patch('control_center.office_native._schedule'):
+            queued=connector.control(gateway,'factory.office',{'operation':'run','args':{'id':task}})
+        self.assertEqual(queued['state'],'scheduled')
+        self.assertFalse(connector.runtime.busy)
+
     def test_discovers_all_profiles_without_private_context_and_denies_excluded(self):
         platform = Platform(self.config, self.home)
         rows = platform.discover()
@@ -200,7 +233,7 @@ class PlatformTests(unittest.TestCase):
 
 
 class GatewaySelectionTests(unittest.TestCase):
-    def test_single_owner_slot_replacement_and_old_reconnect_denial(self):
+    def test_multiple_owner_gateways_preserve_existing_connections(self):
         from unittest.mock import Mock
         old = Mock()
         rows = {'old': {'id': 'old', 'owner_id': 'owner', 'gateway_active': True},
@@ -209,10 +242,9 @@ class GatewaySelectionTests(unittest.TestCase):
                 'old--worker': {'id': 'old--worker', 'control_center_gateway': 'old'}}
         sockets = {'old': old, 'foreign': Mock()}
         activate(rows, sockets, 'new')
-        old.close.assert_called_once()
+        old.close.assert_not_called()
         self.assertIn('foreign', sockets)
-        self.assertFalse(visible(rows['old--worker'], rows))
-        with self.assertRaisesRegex(ValueError, 'another_gateway_active'):
-            activate(rows, sockets, 'old')
+        self.assertTrue(visible(rows['old--worker'], rows))
+        activate(rows, sockets, 'old')
         activate(rows, sockets, 'new')
         self.assertTrue(rows['new']['gateway_active'])

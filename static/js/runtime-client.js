@@ -62,20 +62,34 @@
     }
     return all.filter((row,i)=>all.findIndex(a=>a.runtime_id===row.runtime_id)===i).map(row=>({...row,...factoryAgent(row,fleet,host),id:row.id}));
   }
+  function enrolledFleet(fleet) {
+    return fleet.filter(a=>!a.office_worker && !a.office_archived && !a.gateway_superseded && !a.gateway_activation_pending);
+  }
   function unifiedOffice(snapshot,fleet,host) {
-    const observed=factoryRoster(snapshot.factoryAgents || [],fleet,host);
-    const aliases={};
-    const agents=snapshot.agents.map(agent=>{
-      const live=observed.find(row=>row.runtime_id===agent.runtime_id);
-      if(!live)return agent;
-      aliases['factory-'+live.id]=agent.id;
-      return {...agent,native:live,mesh_agent_id:live.id===host?host:(fleet.find(a=>a.runtime_id===agent.runtime_id && (a.control_center_gateway===host||a.id===host))?.id),state:live.state};
+    // Mesh enrollment is the membership authority. Native ledgers retain their
+    // stable task/actor IDs; model inventories never create extra floor agents.
+    const enrolled=enrolledFleet(fleet), aliases={};
+    const agents=enrolled.map(member=>{
+      const local=(member.control_center_gateway || member.id)===host;
+      const saved=local && (snapshot.agents || []).find(a=>
+        (member.office_agent_id && a.id===member.office_agent_id) ||
+        (member.runtime_id && a.runtime_id===member.runtime_id));
+      const id=saved?.id || 'fleet-'+member.id;
+      if(saved){
+        aliases['factory-'+(saved.runtime_id || saved.id)]=id;
+        for(const observed of snapshot.factoryAgents || [])if(observed.runtime_id===saved.runtime_id)aliases['factory-'+observed.id]=id;
+      }
+      return {...(saved || {}),id,name:member.name || saved?.name || member.id,
+        role:member.role || saved?.role || 'Enrolled agent',runtime_id:member.runtime_id,
+        native:member,mesh_agent_id:member.id,external:!local,office_bound:Boolean(saved),
+        isDirector:local && Boolean(saved?.isDirector),
+        isScrumMaster:local && Boolean(saved?.isScrumMaster),state:member.state || 'unknown'};
     });
-    const bound=new Set(agents.map(a=>a.runtime_id).filter(Boolean));
-    const archived=new Set((snapshot.archivedAgents||[]).map(a=>a.runtime_id).filter(Boolean));
+    const order=new Map((snapshot.agents || []).map((a,i)=>[a.id,i]));
+    agents.sort((a,b)=>(order.get(a.id) ?? 100000)-(order.get(b.id) ?? 100000));
     snapshot.agents=agents;
-    snapshot.factoryAgents=observed.filter(a=>!bound.has(a.runtime_id)&&!archived.has(a.runtime_id));
-    snapshot.interactions=(snapshot.interactions||[]).map(l=>({...l,from:aliases[l.from]||l.from,to:aliases[l.to]||l.to,parts:Object.fromEntries(Object.entries(l.parts||{}).map(([id,text])=>[aliases[id]||id,text]))})).filter(l=>l.from!==l.to);
+    snapshot.factoryAgents=[];
+    snapshot.interactions=(snapshot.interactions||[]).map(l=>({...l,from:aliases[l.from]||l.from,to:aliases[l.to]||l.to,parts:Object.fromEntries(Object.entries(l.parts||{}).map(([id,text])=>[aliases[id]||id,text]))})).filter(l=>l.from!==l.to && agents.some(a=>a.id===l.from) && agents.some(a=>a.id===l.to));
     return snapshot;
   }
   function indicator(agent, {monitoring=false}={}) {
@@ -132,7 +146,7 @@
     if(snapshot.nativeRuntimeBound)return snapshot.nativeAdmissionReason==='mesh_agent_sleeping'
       ? 'The selected agent is paused or sleeping. Resume it through its configured scheduler before starting work.'
       : 'The selected agent is connected, but host admission is unavailable. Check its runtime and configured scheduler; tasks remain on the board.';
-    return snapshot.runtimeReady?'The host execution provider is ready.':'Connect your OpenClaw agents before starting work. You can organize tasks now.';
+    return snapshot.runtimeReady?'The host execution provider is ready.':'Connect an enrolled agent before starting work. You can organize tasks now.';
   }
-  window.MeshRuntime={history,request,run,errors,indicator,workLabel,memoryLabel,recover,terminalDirection,factoryAgent,factoryRoster,unifiedOffice,canStartConversation,officeReadinessNotice};
+  window.MeshRuntime={history,request,run,errors,indicator,workLabel,memoryLabel,recover,terminalDirection,factoryAgent,factoryRoster,enrolledFleet,unifiedOffice,canStartConversation,officeReadinessNotice};
 })();

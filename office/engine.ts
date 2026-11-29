@@ -210,6 +210,14 @@ switch (body.operation) {
     result = { id };
     break;
   }
+  case "task.schedule": {
+    const t=getTask(args.id);editable(t);if(t.status!=='todo')throw Error('task_not_ready');
+    const due=args.at ? Date.parse(args.at) : null;
+    if(args.at && (!Number.isFinite(due) || due <= Date.now()))throw Error('invalid_schedule_time');
+    const scheduledAt=due===null ? null : new Date(due).toISOString();
+    hive.patchTask(t.id,{scheduledAt,queued:Boolean(scheduledAt),updatedAt:now()});
+    log({kind:'task.scheduled',taskId:t.id,scheduledAt});result={id:t.id,scheduledAt};break;
+  }
   case "task.update": {
     const t=getTask(args.id);editable(t);agent(args.assignee || hive.registry().godId);dependencies(t.id,args.dependsOn);
     hive.patchTask(t.id,{title:args.title,description:args.description,assignee:args.assignee||hive.registry().godId,dependsOn:args.dependsOn,priority:args.priority,updatedAt:now()});
@@ -305,7 +313,7 @@ switch (body.operation) {
     if (settings.paused) throw Error("office_paused");
     const tasks = hive.tasks().tasks;
     const task = tasks.find((t) => t.id === args.id);
-    if (!task || task.status !== "todo" || (task.dependsOn || task.deps || []).some((id) => !tasks.some((t) => t.id === id && t.status === "done"))) throw Error("task_not_ready");
+    if (!task || task.status !== "todo" || (task.scheduledAt && Date.parse(task.scheduledAt)>Date.now()) || (task.dependsOn || task.deps || []).some((id) => !tasks.some((t) => t.id === id && t.status === "done"))) throw Error("task_not_ready");
     const runId=randomUUID();
     hive.patchTask(args.id, { status: "doing", stage:"working", queued:false, runId, activeAgent:args.native ? hive.registry().godId : task.assignee, coordinator:hive.registry().godId, updatedAt:now() });
     log({ kind: "mission.start", taskId: args.id });

@@ -44,6 +44,7 @@ function clearStatus(message) {
   $('#mail-agent').replaceChildren(new Option('No available mailboxes', ''));
   $('#providers').replaceChildren(); $('#capabilities').textContent = 'Live status unavailable.';
   $('#updated').textContent = '';
+  if($('#native-factory'))$('#native-factory').textContent='Native factory status unavailable.';
   document.querySelectorAll('.panel button').forEach(button => button.disabled = true);
   updateActionButtons();
 }
@@ -86,6 +87,7 @@ function renderStatus(data, selectedAgent = '') {
   $('#capabilities').replaceChildren();
   for (const cap of data.capabilities || []) $('#capabilities').append(element('p',typeof cap === 'string' ? cap : JSON.stringify(cap)));
   $('#updated').textContent = `Reported: ${data.timestamp || 'timestamp unavailable'}`;
+  if($('#native-factory'))$('#native-factory').textContent=data.native_factory ? JSON.stringify(data.native_factory,null,2) : 'No native Kanban or scheduler adapter reported by this gateway. Factory work remains on its Mesh board.';
 }
 async function refresh() {
   const token = ++generation;
@@ -160,17 +162,22 @@ $('#task-form').addEventListener('submit', async event=>{
   taskPending = true;
   const button=$('#task-form button');button.disabled=true;$('#task-result').textContent='Sending…';
   try {
-    const sent=await jsonFetch(`${hostPath(host)}/message`,{method:'POST',body:JSON.stringify({text:`/agent ${agent} ${text}`})});
+    const sent=await jsonFetch(`${hostPath(agent)}/management`,{method:'POST',body:JSON.stringify({action:'communication.start',args:{text}})});
     if (host !== $('#host').value) return;
-    $('#task-result').textContent=`Accepted by ${agent}. Waiting for a correlated response…`;
-    for(let attempt=0;attempt<120;attempt++) {
+    const job=sent.result;
+    if(!job?.job_id)throw Error('The agent did not provide a correlated work receipt. Check its conversation before sending again.');
+    $('#task-result').textContent=`Accepted by ${$('#controller').selectedOptions[0]?.text || agent}. Waiting for the native job…`;
+    for(let attempt=0;attempt<600;attempt++) {
       await new Promise(resolve=>setTimeout(resolve,2000));
       if(host !== $('#host').value) return;
-      const events=await jsonFetch(`${hostPath(host)}/events`);
+      const data=await jsonFetch(`${hostPath(agent)}/management`,{method:'POST',body:JSON.stringify({action:'communication.job',args:{job_id:job.job_id}})});
       if(host !== $('#host').value) return;
-      const matches=(events.events || []).filter(e=>e.payload?.request_id===sent.request_id && e.type!=='user_message');
-      if(matches.length) $('#task-result').textContent=matches.map(e=>e.message || JSON.stringify(e.payload)).join('\n\n');
-      if(matches.some(e=>['agent_message','message_response','error'].includes(e.type)||e.payload?.final===true||e.payload?.status==='completed')) return;
+      const receipt=data.result || {};
+      if(receipt.done){
+        if(receipt.error)throw Error(receipt.error);
+        $('#task-result').textContent=receipt.result?.reply || JSON.stringify(receipt.result || receipt);
+        return;
+      }
     }
     $('#task-result').textContent+='\nLive waiting ended. The task may still be running; open the Mesh conversation for further updates. No duplicate task was submitted.';
   } catch(error) {if (host === $('#host').value) $('#task-result').textContent=error.message;}

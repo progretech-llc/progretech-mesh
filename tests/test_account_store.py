@@ -40,14 +40,16 @@ def test_firestore_restores_account_configuration_and_removal(monkeypatch):
     import firebase_admin
     from firebase_admin import firestore
     from types import SimpleNamespace
-    rows = {}
+    collections = {}
     class Collection:
+        def __init__(self, name):
+            self.rows = collections.setdefault(name, {})
         def stream(self):
-            return [SimpleNamespace(to_dict=lambda row=row: row) for row in rows.values()]
+            return [SimpleNamespace(to_dict=lambda row=row: row) for row in self.rows.values()]
         def document(self, key):
-            return SimpleNamespace(set=lambda row: rows.__setitem__(key, row.copy()), delete=lambda: rows.pop(key))
+            return SimpleNamespace(set=lambda row: self.rows.__setitem__(key, row.copy()), delete=lambda: self.rows.pop(key, None))
     monkeypatch.setattr(firebase_admin, 'initialize_app', lambda **kwargs: None)
-    monkeypatch.setattr(firestore, 'client', lambda: SimpleNamespace(collection=lambda name: Collection()))
+    monkeypatch.setattr(firestore, 'client', lambda: SimpleNamespace(collection=lambda name: Collection(name)))
     store = AccountStore('firestore')
     registry = {'gateway': {'id':'gateway', 'owner_id':'alice', 'transport':'connected'}}
     store.save(registry)
@@ -56,7 +58,7 @@ def test_firestore_restores_account_configuration_and_removal(monkeypatch):
     assert recovered['gateway']['owner_id'] == 'alice'
     assert recovered['gateway']['transport'] == 'not-connected'
     restarted.save({})
-    assert rows == {}
+    assert collections['mesh_agent_configuration'] == {}
 
 
 def test_heartbeat_changes_do_not_rewrite_account_configuration(tmp_path):

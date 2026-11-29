@@ -94,6 +94,9 @@ def install(host, home=None):
             if args['operation'] == 'run':
                 return dispatch_native_mission(home, host_runtime, args['args']['id'], gateway, provider, mesh)
             result = dispatch_office(home, host_runtime, args, gateway)
+            if args['operation'] == 'task.schedule' and args['args']['at']:
+                from control_center.office_native import _schedule
+                _schedule(home, host_runtime, gateway, provider, mesh)
             snapshot = result.get('snapshot')
             if snapshot:
                 director = next((row for row in snapshot.get('agents', []) if row.get('isDirector')), None)

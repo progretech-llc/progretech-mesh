@@ -63,14 +63,6 @@ def register_management_routes(app, require_session, user_id, registry, gateways
         record = registry.get(agent_id)
         if not record or record.get('owner_id') != user_id():
             return jsonify(ok=False, error='agent_not_found'), 404
-        host_id = record.get('control_center_gateway') or agent_id
-        host = registry.get(host_id, {})
-        if host.get('owner_id') != user_id() or host.get('trust_state') != 'verified':
-            return jsonify(ok=False, error='verified_host_required'), 403
-        if host_id not in gateways:
-            return jsonify(ok=False, error='gateway_not_connected'), 503
-        if record.get('gateway_enrollment') and not any(a.get('id') == agent_id for a in host.get('identified_agents', [])):
-            return jsonify(ok=False, error='gateway_candidate_unavailable'), 409
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or set(body) - {'action', 'args'}:
             return jsonify(ok=False, error='invalid_request'), 400
@@ -82,16 +74,21 @@ def register_management_routes(app, require_session, user_id, registry, gateways
             validate_management(action, body.get('args', {}))
         except ValueError as exc:
             return jsonify(ok=False, error=str(exc)), 400
+        if action == 'enrollment.remove':
+            from mesh_removal import remove_owned_agent
+            from main import LIVE_LOCK
+            with LIVE_LOCK:
+                removed = remove_owned_agent(agent_id, user_id(), registry, gateways)
+            return jsonify(ok=True, removed=removed, result={'removed': True})
+        host_id = record.get('control_center_gateway') or agent_id
+        host = registry.get(host_id, {})
+        if host.get('owner_id') != user_id() or host.get('trust_state') != 'verified':
+            return jsonify(ok=False, error='verified_host_required'), 403
+        if host_id not in gateways:
+            return jsonify(ok=False, error='gateway_not_connected'), 503
+        if record.get('gateway_enrollment') and not any(a.get('id') == agent_id for a in host.get('identified_agents', [])):
+            return jsonify(ok=False, error='gateway_candidate_unavailable'), 409
         result, status = control_relay.dispatch(agent_id, action, body.get('args', {}), send, host_id)
-        if action == 'enrollment.remove' and result.get('ok'):
-            for aid in list(registry):
-                if aid == agent_id or registry[aid].get('control_center_gateway') == agent_id:
-                    registry.pop(aid, None)
-            if agent_id == host_id:
-                socket = gateways.pop(host_id, None)
-                if socket:
-                    try: socket.close()
-                    except (RuntimeError, OSError): pass
         response=jsonify(result)
         if action.startswith(('memory.','specklet.')):
             response.headers['Cache-Control']='no-store, private'

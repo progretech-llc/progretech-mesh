@@ -13,14 +13,14 @@ from control_center.host_paths import factory_tool
 
 SPECKLET_OBSERVER=None
 
-PUBLIC_OPERATIONS = {'orchestrator.set', 'restore', 'snapshot', 'hire', 'archive', 'task.priority', 'task.update', 'task.move', 'task.delete', 'task.comment', 'task.question', 'task.create', 'task.approve', 'message', 'pause', 'settings', 'memory', 'memory.save', 'run', 'workday.control', 'mailbox.list', 'mailbox.edit', 'mailbox.remove', 'mailbox.priority'}
+PUBLIC_OPERATIONS = {'orchestrator.set', 'restore', 'snapshot', 'hire', 'archive', 'task.priority', 'task.schedule', 'task.update', 'task.move', 'task.delete', 'task.comment', 'task.question', 'task.create', 'task.approve', 'message', 'pause', 'settings', 'memory', 'memory.save', 'run', 'workday.control', 'mailbox.list', 'mailbox.edit', 'mailbox.remove', 'mailbox.priority'}
 
 
 def validate_office(args):
     if not isinstance(args, dict) or set(args) != {'operation', 'args'} or not isinstance(args['operation'],str) or args['operation'] not in PUBLIC_OPERATIONS:
         raise ValueError('invalid_office_operation')
     op, body = args['operation'], args['args']
-    fields = {'task.update': {'id','title','description','assignee','dependsOn','priority'}, 'task.move': {'id','stage','index'}, 'task.delete': {'id'}, 'task.comment': {'id','text'}, 'task.question': {'id','text'}, 'orchestrator.set': {'id'}, 'restore': {'id'}, 'task.priority': {'id','priority'}, 'hire': {'name', 'role', 'goal'}, 'archive': {'id'}, 'task.create': {'title', 'description', 'assignee', 'dependsOn', 'needsApproval'},
+    fields = {'task.schedule': {'id', 'at'}, 'task.update': {'id','title','description','assignee','dependsOn','priority'}, 'task.move': {'id','stage','index'}, 'task.delete': {'id'}, 'task.comment': {'id','text'}, 'task.question': {'id','text'}, 'orchestrator.set': {'id'}, 'restore': {'id'}, 'task.priority': {'id','priority'}, 'hire': {'name', 'role', 'goal'}, 'archive': {'id'}, 'task.create': {'title', 'description', 'assignee', 'dependsOn', 'needsApproval'},
         'task.approve': {'id', 'answer'}, 'message': {'to', 'text'}, 'pause': {'paused'}, 'settings': {'maxIterations'},
         'memory': {'id'}, 'memory.save': {'id', 'text'}, 'run': {'id'}, 'workday.control': {'action','role','duration'}, 'mailbox.list': {'agent'}, 'mailbox.edit': {'agent','id','text'}, 'mailbox.remove': {'agent','id'}, 'mailbox.priority': {'agent','id','priority'}}.get(op, set())
     if not isinstance(body, dict) or set(body) != fields:
@@ -41,9 +41,17 @@ def validate_office(args):
                 raise ValueError('invalid_dependency')
         elif not isinstance(value, str) or '\x00' in value or len(value) > (6000 if key == 'text' else 4000 if key in {'description', 'goal'} else 160):
             raise ValueError('invalid_office_args')
-        elif key not in {'assignee', 'description'} and not value.strip():
+        elif key not in {'assignee', 'description', 'at'} and not value.strip():
             raise ValueError('invalid_office_args')
     if len(json.dumps(args)) > 16384: raise ValueError('invalid_office_args')
+    if op == 'task.schedule' and body['at']:
+        from datetime import datetime, timezone
+        try:
+            at = datetime.fromisoformat(body['at'].replace('Z', '+00:00'))
+            if at.tzinfo is None or at <= datetime.now(timezone.utc):
+                raise ValueError('invalid_schedule_time')
+        except (ValueError, OverflowError):
+            raise ValueError('invalid_schedule_time') from None
     if op == 'workday.control':
         if body['action'] not in {'stop','pause','resume','sleep'} or body['role'] not in {'all','rend','lyra','mak','imagen','progre'}:
             raise ValueError('invalid_workday_control')
@@ -72,7 +80,7 @@ def engine(home, role, operation, args=None):
             unlock(guard)
     if result.returncode:
         # Only known machine codes cross the relay; full runtime diagnostics stay local.
-        for code in ('task_not_ready', 'office_paused', 'office_capacity', 'agent_has_open_tasks', 'director_required', 'office_agent_not_found', 'dependency_not_found', 'approval_not_pending', 'office_role_already_exists', 'mailbox_item_not_pending', 'mailbox_busy', 'task_not_found', 'task_running', 'task_has_dependents', 'dependency_cycle', 'task_run_required', 'task_capacity', 'mission_lease_invalid', 'scrum_master_required', 'invalid_mission_update', 'invalid_mission_resolution'):
+        for code in ('invalid_schedule_time', 'task_not_ready', 'office_paused', 'office_capacity', 'agent_has_open_tasks', 'director_required', 'office_agent_not_found', 'dependency_not_found', 'approval_not_pending', 'office_role_already_exists', 'mailbox_item_not_pending', 'mailbox_busy', 'task_not_found', 'task_running', 'task_has_dependents', 'dependency_cycle', 'task_run_required', 'task_capacity', 'mission_lease_invalid', 'scrum_master_required', 'invalid_mission_update', 'invalid_mission_resolution'):
             if code in result.stderr: raise ValueError(code)
         raise ValueError('office_coordination_failed')
     payload=json.loads(result.stdout)

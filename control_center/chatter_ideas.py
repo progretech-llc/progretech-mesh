@@ -34,7 +34,7 @@ class IdeaChatter:
             raise ValueError('chatter_tab_expired')
         parent = agent.split('--')[0]
         people = args['participants']
-        if any(a not in self.provider.bindings or a.split('--')[0] != parent or self.provider.bindings[a] not in ROLES for a in people):
+        if any(a not in self.provider.bindings or a.split('--')[0] != parent or not self.known_runtime(self.provider.bindings[a]) for a in people):
             raise ValueError('invalid_chatter_pair')
         runtimes = [self.provider.bindings[a] for a in people]
         if len(set(runtimes)) != len(runtimes):raise ValueError('invalid_chatter_pair')

@@ -10,6 +10,7 @@ def host_bundle(root):
     files = sorted((root / 'control_center').glob('*.py'))
     files += [root / 'office/engine.mjs', root / 'offline/__init__.py', root / 'offline/registry.py']
     files += sorted((root / 'gateway').glob('platform*.py'))
+    files += sorted((root / 'gateway').glob('native*.py'))
     output = io.BytesIO()
     with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         for path in files:

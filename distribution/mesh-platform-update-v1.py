@@ -29,7 +29,7 @@ def unpack(data, destination, expected):
             raise ValueError('bundle_too_large')
         for m in members:
             name = m.filename
-            if (not re.fullmatch(r'(control_center/[A-Za-z0-9_]+\.py|gateway/platform[A-Za-z0-9_]*\.py|office/engine\.mjs|offline/(__init__|registry)\.py|requirements\.txt)', name)
+            if (not re.fullmatch(r'(control_center/[A-Za-z0-9_]+\.py|gateway/(?:platform|native)[A-Za-z0-9_]*\.py|office/engine\.mjs|offline/(__init__|registry)\.py|requirements\.txt)', name)
                     or name in files or m.is_dir() or (m.external_attr >> 16) & 0o170000 == 0o120000):
                 raise ValueError('unsafe_bundle_member')
             body = archive.read(m)

@@ -5,6 +5,7 @@ completion closes a mission. The Hive ledger and actual runtime receipts remain
 separate so disappearing/restarted jobs cannot silently become successful.
 """
 import json
+from datetime import datetime
 import shlex
 import sys
 import threading
@@ -80,9 +81,10 @@ def dispatch(home, role, task_id, gateway, provider, mesh, _queued=False):
     scrum=next((a for a in snapshot['agents'] if a.get('isScrumMaster') or a.get('isDirector')), {})
     scrum_binding=native_binding(provider,gateway,scrum.get('runtime_id'))
     busy=bool(scrum_binding and getattr(mesh,'participant_busy',lambda agent:False)(scrum_binding))
-    if waiting or busy or snapshot['paused']:
+    scheduled = bool(queued_task.get('scheduledAt') and datetime.fromisoformat(queued_task['scheduledAt'].replace('Z', '+00:00')).timestamp() > time.time())
+    if scheduled or waiting or busy or snapshot['paused']:
         if not _queued:_schedule(home,role,gateway,provider,mesh)
-        return {'job_id':None,'task_id':task_id,'state':'waiting_dependencies' if waiting else 'waiting_runtime','provider':'openclaw'}
+        return {'job_id':None,'task_id':task_id,'state':'scheduled' if scheduled else 'waiting_dependencies' if waiting else 'waiting_runtime','provider':'openclaw'}
     mission = engine(home, office, 'begin', {'id': task_id, 'native': True})['result']
     task = mission['task']; run_id = task['runId']; coordinator = task['coordinator']
     roster = {a['id']: a for a in mission['agents']}

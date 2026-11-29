@@ -85,6 +85,32 @@ class FactoryTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/factory/gateways').json['gateways'],[])
         self.assertIn(b'No connected workstations',self.client.get('/mission-control').data)
 
+    def test_factory_picker_includes_all_enrolled_members_and_offline_hosts(self):
+        self.login()
+        self.registry.update({
+            'rend--native': {'owner_id':'owner','trust_state':'verified','name':'Enrolled specialist','control_center_gateway':'rend'},
+            'offline-host': {'owner_id':'owner','trust_state':'verified','name':'Offline specialist'},
+            'model-only': {'owner_id':'owner','trust_state':'verified','name':'Synthetic worker','office_worker':True},
+            'foreign': {'owner_id':'other','trust_state':'verified','name':'Private foreign agent'}})
+        page=self.client.get('/factory')
+        self.assertEqual(page.status_code,200)
+        for label in [b'Enrolled specialist',b'Offline specialist']:
+            self.assertIn(label,page.data)
+        for label in [b'Synthetic worker',b'Private foreign agent']:
+            self.assertNotIn(label,page.data)
+
+    def test_mission_control_only_projects_exact_enrolled_native_bindings(self):
+        from unittest.mock import patch
+        self.login()
+        self.registry['rend']['runtime_id']='coordinator'
+        self.registry['rend--native']={'owner_id':'owner','name':'Native specialist','runtime_id':'builder','control_center_gateway':'rend'}
+        payload={'ok':True,'result':{'agents':[{'id':'coordinator'},{'id':'builder'},{'id':'unregistered'}], 'capabilities':['models.list']}}
+        with patch.object(factory.factory_relay,'dispatch',return_value=(payload,200)):
+            result=self.client.get('/api/agents/rend/factory').json['result']
+        self.assertEqual({a['id'] for a in result['agents']},{'rend','rend--native'})
+        self.assertEqual(next(a for a in result['agents'] if a['id']=='rend--native')['runtime_id'],'builder')
+        self.assertEqual(result['capabilities'],['models.list'])
+
     def test_gateway_choices_require_authenticated_owner(self):
         self.assertEqual(self.client.get('/api/factory/gateways').status_code,401)
         self.login('other');self.assertEqual(self.client.get('/api/factory/gateways').json['gateways'],[])

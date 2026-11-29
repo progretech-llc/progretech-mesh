@@ -28,7 +28,8 @@ def test_host_discovery_and_recommendation_match_current_roster(fleet):
     response=client.post('/api/agents/my-host/ide/token',headers={'Origin':'http://localhost'})
     assert response.status_code==201
     assert response.json['recommended_model']=='my-host'
-    assert response.json['models']==main.ide_models('my-host')
+    assert response.json['scope']=='account'
+    assert response.json['models']==list(main.account_ide_routes('owner'))
     assert [x['id'] for x in client.get('/v1/models',headers=headers).json['data']]==main.ide_models('my-host')
     assert register_gateway_agents('my-host',{'agents':roster[:1]},registry)
     assert main.ide_models('my-host')==['my-host']
@@ -55,14 +56,15 @@ def test_office_only_or_archived_role_is_not_a_relay_model(fleet,flag):
     assert main.ide_models('my-host')==['my-host']
 
 
-def test_missing_host_runtime_is_cleared_and_mint_fails_closed(fleet):
+def test_missing_host_runtime_is_cleared_and_account_key_has_empty_catalog(fleet):
     client,registry,roster,headers=fleet
     assert register_gateway_agents('my-host',{'agents':[]},registry)
     assert 'runtime_id' not in registry['my-host']
     assert main.ide_models('my-host')==[]
     result=client.post('/api/agents/my-host/ide/token',headers={'Origin':'http://localhost'})
-    assert result.status_code==409
-    assert result.json['error']=='gateway_roster_unavailable'
+    assert result.status_code==201
+    assert result.json['scope']=='account'
+    assert result.json['models']==[]
 
 
 def test_host_token_dispatches_exact_target_with_separate_role_sessions(fleet):

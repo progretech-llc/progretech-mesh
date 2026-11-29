@@ -31,6 +31,27 @@ class BoardTests(unittest.TestCase):
         row=self.task(a);self.assertEqual(row['stage'],'ready');self.assertEqual(row['humanQA'][0]['a'],'Test only')
         self.assertEqual([x['kind'] for x in row['comments']],['comment','question','answer'])
         self.call('task.delete',{'id':b});self.assertEqual(len(self.call('snapshot')['snapshot']['tasks']),1)
+    def test_scheduled_start_is_durable_cancellable_and_cannot_run_early(self):
+        from datetime import datetime, timedelta, timezone
+        task=self.create()
+        due=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()
+        validate_office({'operation':'task.schedule','args':{'id':task,'at':due}})
+        self.call('task.schedule',{'id':task,'at':due})
+        saved=self.task(task)
+        self.assertTrue(saved['queued'])
+        self.assertTrue(saved['scheduledAt'])
+        with self.assertRaisesRegex(ValueError,'task_not_ready'):
+            self.call('begin',{'id':task,'native':True})
+        self.call('task.schedule',{'id':task,'at':''})
+        self.assertFalse(self.task(task)['queued'])
+        self.assertIsNone(self.task(task)['scheduledAt'])
+        self.call('begin',{'id':task,'native':True})
+        with self.assertRaisesRegex(ValueError,'task_running'):
+            self.call('task.schedule',{'id':task,'at':due})
+        for value in ['not-a-date','2020-01-01T00:00:00Z','2099-01-01T00:00:00']:
+            with self.assertRaisesRegex(ValueError,'invalid_schedule_time'):
+                validate_office({'operation':'task.schedule','args':{'id':task,'at':value}})
+
     def test_cycles_dependencies_and_running_mutations_are_rejected(self):
         a=self.create('A');b=self.create('B',[a])
         with self.assertRaisesRegex(ValueError,'dependency_cycle'):

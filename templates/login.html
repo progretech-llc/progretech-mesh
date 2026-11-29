@@ -22,7 +22,7 @@
     .locked{padding:14px;border:1px solid #5b3136;background:#1a1114;border-radius:14px;color:#ffb1b7}
     .login-footer{margin-top:20px;color:#68727e;font-size:11px;display:flex;justify-content:space-between;gap:12px}
   </style>
-<link rel="stylesheet" href="/static/analytics/analytics-consent.css"><script defer src="/static/analytics/analytics-consent.js"></script></head>
+<link rel="stylesheet" href="/static/analytics/analytics-consent.css"><script defer src="/static/analytics/analytics-consent.js"></script>{% include 'theme_assets.html' %}</head>
 <body>
   <main class="login-page">
     <div class="login-stack">
@@ -73,7 +73,7 @@
         <span>{{ version }}</span>
         <span> · {{ environment }}</span>
       </div>
-    </section>
+    <footer class="login-note"><small>Another project by <a href="https://progretech.com">ProgreTech</a> · <a href="https://store.progretech.com/products/mesh">Want to have your own version of this webapp? — we can help</a></small></footer></section>
     {% include 'affiliate_sponsor.html' %}
     </div>
   </main>

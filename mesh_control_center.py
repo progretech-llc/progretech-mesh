@@ -117,6 +117,9 @@ def register_gateway_agents(gateway_id, payload, registry):
         existing = registry.get(aid)
         if existing and existing.get('control_center_gateway') != gateway_id:
             return False
+        from mesh_removal import REMOVED_AGENT_IDS
+        if aid in REMOVED_AGENT_IDS or aid in host.get('removed_agents', []):
+            continue
         accepted[aid] = {**item, 'runtime_id': runtime}
     integration = payload.get('integration')
     if isinstance(integration, dict) and isinstance(integration.get('fingerprint'), str) and re.fullmatch('[a-f0-9]{64}', integration['fingerprint']):

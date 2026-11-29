@@ -21,6 +21,8 @@ from typing import Any
 
 from flask import (
     Flask,
+    current_app,
+    has_app_context,
     Response,
     abort,
     jsonify,
@@ -450,6 +452,16 @@ def broadcast_to_clients(agent_id: str, message: dict[str, Any]) -> None:
 
 
 def update_from_gateway(agent_id: str, message: dict[str, Any]) -> None:
+    # A gateway may report a response for one of its own enrolled native roles.
+    if message.get('type') == 'message_response':
+        target = (message.get('payload') or {}).get('target_agent_id')
+        if target and target != agent_id:
+            host, child = DEV_AGENT_REGISTRY.get(agent_id, {}), DEV_AGENT_REGISTRY.get(target, {})
+            if (not child or child.get('control_center_gateway') != agent_id
+                    or child.get('owner_id') != host.get('owner_id')):
+                return
+            update_from_gateway(target, message)
+            return
     if message.get("type") == "factory_control_response":
         factory_relay.resolve(agent_id, message)
         return
@@ -464,8 +476,9 @@ def update_from_gateway(agent_id: str, message: dict[str, Any]) -> None:
         return
     if msg_type == "control_center_roster":
         payload = message.get("payload")
-        if not register_gateway_agents(agent_id, payload, DEV_AGENT_REGISTRY):
-            return
+        with LIVE_LOCK:
+            if not register_gateway_agents(agent_id, payload, DEV_AGENT_REGISTRY):
+                return
         if payload.get('platform') in {'hermes', 'opencode', 'openwebui', 'openai'}:
             record['platform'] = payload['platform']
         record['gateway_enrollment_restore_version'] = 1 if payload.get('enrollment_restore_version') == 1 else 0
@@ -485,6 +498,9 @@ def update_from_gateway(agent_id: str, message: dict[str, Any]) -> None:
                         if (DEV_AGENT_REGISTRY.get(agent_id) is not record or record.get('owner_id') != restored['owner_id']
                                 or not any(item['id'] == restored['id'] for item in record.get('identified_agents', []))):
                             continue
+                        from mesh_removal import REMOVED_AGENT_IDS
+                        if restored['id'] in REMOVED_AGENT_IDS or restored['id'] in record.get('removed_agents', []):
+                            continue
                         previous = DEV_AGENT_REGISTRY.get(restored['id'])
                         if previous and not (previous.get('gateway_linked')
                                              and previous.get('control_center_gateway') == agent_id
@@ -503,7 +519,8 @@ def update_from_gateway(agent_id: str, message: dict[str, Any]) -> None:
             record['enrollment_recovery'] = {'cached': len(receipts), 'restored': restored_count, 'rejected': rejected_count}
             if restored_count or rejected_count:
                 app.logger.warning('Gateway enrollment recovery: restored=%s rejected=%s cached=%s', restored_count, rejected_count, len(receipts))
-            register_gateway_agents(agent_id, payload, DEV_AGENT_REGISTRY)
+            with LIVE_LOCK:
+                register_gateway_agents(agent_id, payload, DEV_AGENT_REGISTRY)
         return
     now = utcnow()
 
@@ -1059,7 +1076,7 @@ def ide_token_secret() -> bytes:
     return str(value).encode("utf-8")
 
 
-def ide_agent_binding(agent_id: str, owner_id: str | None = None) -> dict[str, str]:
+def ide_agent_binding(agent_id: str, owner_id: str | None = None, *, require_roster: bool = True) -> dict[str, str]:
     """Resolve only a current, owner-bound native role on its enrolled host."""
     record = DEV_AGENT_REGISTRY.get(agent_id)
     if not record:
@@ -1069,6 +1086,8 @@ def ide_agent_binding(agent_id: str, owner_id: str | None = None) -> dict[str, s
         raise ValueError("ide_owner_mismatch")
     if record.get("trust_state") != "verified":
         raise ValueError("verified_agent_required")
+    if record.get("office_worker") or record.get("office_archived") or record.get("gateway_superseded"):
+        raise ValueError("ide_role_binding_invalid")
     gateway_id = record.get("control_center_gateway")
     if not gateway_id:
         return {"agent_id": agent_id, "gateway_id": agent_id}
@@ -1080,13 +1099,14 @@ def ide_agent_binding(agent_id: str, owner_id: str | None = None) -> dict[str, s
     suffix = (runtime_id if re.fullmatch(r"[A-Za-z0-9_-]{1,28}", runtime_id) else
               "role_" + hashlib.sha256(runtime_id.encode()).hexdigest()[:24]) if runtime_valid else ""
     if (host.get("owner_id") != owner or host.get("trust_state") != "verified"
-            or host.get("control_center_gateway")
+            or host.get("control_center_gateway") or host.get("office_archived")
+            or host.get("office_worker") or host.get("gateway_superseded")
             or not (record.get("gateway_linked") or record.get("gateway_enrollment"))
             or record.get("office_worker") or record.get("office_archived")
             or not runtime_valid
             or agent_id != gateway_id + "--" + suffix
-            or not any(isinstance(item, dict) and item.get("id") == agent_id
-                       for item in host.get("identified_agents", []))):
+            or (require_roster and not any(isinstance(item, dict) and item.get("id") == agent_id
+                       for item in host.get("identified_agents", [])))):
         raise ValueError("ide_role_binding_invalid")
     return {"agent_id": agent_id, "gateway_id": gateway_id, "runtime_id": runtime_id}
 
@@ -1120,6 +1140,69 @@ def issue_ide_token(owner_id: str, agent_id: str) -> dict[str, Any]:
     }
 
 
+def account_ide_routes(owner_id: str) -> dict[str, dict[str, str]]:
+    """Resolve the account's current enrolled native agents, never another fleet.
+
+    Canonical IDs stay usable when display names change. Unique safe names are
+    aliases for clients that present the model ID as its only visible label.
+    """
+    routes = {}
+    names = {}
+    for agent_id, record in list(DEV_AGENT_REGISTRY.items()):
+        if (record.get("owner_id") != owner_id or record.get("office_worker")
+                or record.get("office_archived") or record.get("gateway_superseded")):
+            continue
+        target = ide_routes(agent_id).get(agent_id)
+        if not target:
+            # Saved enrolled identities remain discoverable while their gateway
+            # is offline; forwarding still requires its current live roster.
+            host = DEV_AGENT_REGISTRY.get(record.get('control_center_gateway'), {})
+            if (not record.get('gateway_enrollment') or host.get('transport') == 'connected'):
+                continue
+            try:
+                target = ide_agent_binding(agent_id, owner_id, require_roster=False)
+            except ValueError:
+                continue
+        if DEV_AGENT_REGISTRY.get(agent_id, {}).get('owner_id') != owner_id:
+            continue
+        routes[agent_id] = target
+        name = str(record.get("name") or "").strip().lower()
+        if re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,79}", name):
+            names.setdefault(name, []).append(agent_id)
+    for name, agents in names.items():
+        if len(agents) == 1 and name not in routes:
+            routes[name] = routes[agents[0]]
+    return routes
+
+
+def issue_account_ide_token(owner_id: str, user: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A relay credential belongs to the account, independently of any gateway."""
+    if not isinstance(owner_id, str) or not owner_id.strip():
+        raise ValueError("ide_owner_mismatch")
+    issued_at = unix_now()
+    payload = {"v": 1, "owner_id": owner_id, "scope": "mesh-account-ide",
+               "issued_at": issued_at, "expires_at": issued_at + IDE_TOKEN_TTL_SECONDS,
+               "jti": secrets.token_urlsafe(16)}
+    user = user or {}
+    if not has_app_context():
+        with app.app_context():
+            return issue_account_ide_token(owner_id, user)
+    if current_app.config.get('PROGRETECH_SECURITY_ENFORCED'):
+        if not user.get('progretech_user_id') or type(user.get('session_version')) is not int:
+            raise ValueError('shared_login_required')
+        payload.update(subject=user['progretech_user_id'], session_version=user['session_version'])
+    encoded = _b64url_encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode())
+    signature = hmac.new(ide_token_secret(), encoded.encode("ascii"), hashlib.sha256).hexdigest()
+    return {"token": f"PTMIDE1.{encoded}.{signature}", "issued_at": issued_at,
+            "expires_at": payload["expires_at"]}
+
+
+def ide_token_routes(payload: dict[str, Any]) -> dict[str, dict[str, str]]:
+    if payload.get("scope") == "mesh-account-ide":
+        return account_ide_routes(payload["owner_id"])
+    return ide_routes(payload["agent_id"])
+
+
 def validate_ide_token(token: str) -> tuple[bool, str, dict[str, Any] | None]:
     value = str(token or "").strip()
     parts = value.split(".")
@@ -1135,12 +1218,30 @@ def validate_ide_token(token: str) -> tuple[bool, str, dict[str, Any] | None]:
         return False, "ide_token_payload_invalid", None
     if not isinstance(payload, dict):
         return False, "ide_token_payload_invalid", None
-    if payload.get("scope") != "mesh-ide" or payload.get("v") != 1:
+    if not isinstance(payload.get("scope"), str) or payload["scope"] not in {"mesh-ide", "mesh-account-ide"} or payload.get("v") != 1:
         return False, "ide_token_scope_invalid", None
     if type(payload.get("expires_at")) is not int:
         return False, "ide_token_payload_invalid", None
     if payload["expires_at"] <= unix_now():
         return False, "ide_token_expired", None
+    if payload.get("scope") == "mesh-account-ide":
+        if not has_app_context():
+            with app.app_context():
+                return validate_ide_token(token)
+        if (not isinstance(payload.get("owner_id"), str) or not payload["owner_id"]
+                or not isinstance(payload.get("jti"), str) or not payload["jti"]):
+            return False, "ide_token_binding_invalid", None
+        if current_app.config.get('PROGRETECH_SECURITY_ENFORCED'):
+            if not isinstance(payload.get('subject'), str) or type(payload.get('session_version')) is not int:
+                return False, 'ide_account_security_required', None
+            from mesh_account_security import account_status
+            try:
+                state = account_status(payload['subject'])
+            except Exception:
+                return False, 'account_security_unavailable', None
+            if state['status'] != 'active' or state['session_version'] != payload['session_version']:
+                return False, 'ide_account_security_revoked', None
+        return True, "ok", payload
     agent_id, owner_id = payload.get("agent_id"), payload.get("owner_id")
     if (not isinstance(agent_id, str) or not agent_id or not isinstance(owner_id, str) or not owner_id
             or not isinstance(payload.get("jti"), str) or not payload["jti"]):
@@ -1173,7 +1274,9 @@ def ide_routes(agent_id: str) -> dict[str, dict[str, str]]:
     if binding.get("runtime_id"):
         # Keep the existing imported-role alias bound to that same exact role.
         return {agent_id: binding, f"{agent_id}-code": binding}
-    host = DEV_AGENT_REGISTRY[agent_id]
+    host = DEV_AGENT_REGISTRY.get(agent_id)
+    if not host:
+        return {}
     routes = {}
     runtime = host.get("runtime_id")
     if (isinstance(runtime, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", runtime)
@@ -1212,14 +1315,17 @@ def resolve_ide_pending(agent_id: str, message: dict[str, Any]) -> bool:
     return True
 
 
-def dispatch_ide_chat(agent_id: str, body: dict[str, Any]) -> tuple[bool, str, dict[str, Any] | None]:
+def dispatch_ide_chat(agent_id: str, body: dict[str, Any], *, owner_id: str | None = None,
+                      target_binding: dict[str, str] | None = None) -> tuple[bool, str, dict[str, Any] | None]:
     try:
-        binding = ide_agent_binding(agent_id)
+        binding = ide_agent_binding(agent_id, owner_id)
     except ValueError as exc:
         return False, str(exc), None
     target = ide_routes(agent_id).get(body.get("model"))
     if not target:
         return False, "model_not_allowed", None
+    if target_binding is not None and target != target_binding:
+        return False, "ide_role_binding_invalid", None
     gateway_id = target["gateway_id"]
     request_id = secrets.token_urlsafe(18)
     event = threading.Event()
@@ -1256,7 +1362,7 @@ def dispatch_ide_chat(agent_id: str, body: dict[str, Any]) -> tuple[bool, str, d
     if not completed:
         return False, "ide_request_timeout", None
     try:
-        if (ide_agent_binding(agent_id) != binding
+        if (ide_agent_binding(agent_id, owner_id) != binding
                 or ide_routes(agent_id).get(body.get("model")) != target):
             return False, "ide_role_binding_invalid", None
     except ValueError as exc:
@@ -1326,6 +1432,9 @@ def validate_device_credential(agent_id: str, credential: str) -> tuple[bool, st
     except (ValueError, binascii.Error, UnicodeDecodeError, json.JSONDecodeError):
         return False, "device_credential_malformed", None
 
+    from mesh_removal import REMOVED_AGENT_IDS
+    if agent_id in REMOVED_AGENT_IDS:
+        return False, "device_credential_revoked", None
     if payload.get("agent_id") != agent_id:
         return False, "device_credential_agent_mismatch", None
     if payload.get("scope") != "mesh-gateway":
@@ -1553,7 +1662,7 @@ def create_app() -> Flask:
     app.config.update(
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-change-me"),
         ENVIRONMENT=environment,
-        MESH_VERSION=os.environ.get("MESH_VERSION", "1.22.0-sync-update"),
+        MESH_VERSION=os.environ.get("MESH_VERSION", "1.23.0-account-fleet"),
         BUILD_ID=os.environ.get("BUILD_ID", BUILD_ID),
         DEV_AUTH_ENABLED=os.environ.get("DEV_AUTH_ENABLED", dev_auth_default) == "1",
         DEV_SEED_AGENTS=os.environ.get("DEV_SEED_AGENTS", dev_seed_default) == "1",
@@ -1568,6 +1677,8 @@ def create_app() -> Flask:
         from mesh_account_store import AccountStore
         account_store = AccountStore(backend, os.environ.get('MESH_ACCOUNT_DB', str(Path(app.instance_path) / 'accounts.sqlite3')))
         account_store.restore(DEV_AGENT_REGISTRY)
+        from mesh_removal import REMOVED_AGENT_IDS
+        REMOVED_AGENT_IDS.update(account_store.removed)
     app.extensions['mesh_account_store'] = account_store
 
     @app.after_request
@@ -2056,14 +2167,14 @@ def create_app() -> Flask:
             transport="HTTPS -> owner-scoped Mesh gateway -> selected native agent",
         )
 
+    @app.post("/api/account/ide/token")
+    @app.post("/api/ide/token")
     @app.post("/api/agents/<agent_id>/ide/token")
     @require_session
-    def create_ide_token(agent_id: str):
-        record = DEV_AGENT_REGISTRY.get(agent_id)
-        if not record:
-            return jsonify(ok=False, error="agent_not_found"), 404
-        allowed, _reason = ownership_can_access(record, current_mesh_user_id())
-        if not allowed or str(record.get("owner_id") or "").strip() != current_mesh_user_id():
+    def create_ide_token(agent_id: str | None = None):
+        owner = current_mesh_user_id()
+        record = DEV_AGENT_REGISTRY.get(agent_id) if agent_id is not None else None
+        if agent_id is not None and (not record or record.get("owner_id") != owner):
             return jsonify(ok=False, error="agent_not_found"), 404
         from mesh_agent_management import same_origin
         if not same_origin():
@@ -2071,36 +2182,33 @@ def create_app() -> Flask:
         token_body = request.get_json(silent=True)
         if token_body not in (None, {}) or (request.get_data(cache=True) and token_body is None):
             return jsonify(ok=False, error="invalid_request"), 400
-        models = ide_models(agent_id)
-        if not models:
-            return jsonify(ok=False, error="gateway_roster_unavailable"), 409
+        routes = account_ide_routes(owner)
         try:
-            issued = issue_ide_token(current_mesh_user_id(), agent_id)
+            issued = issue_account_ide_token(owner, session.get('mesh_user'))
         except ValueError as exc:
             return jsonify(ok=False, error=str(exc)), 403
         return jsonify(
-            ok=True,
-            agent_id=agent_id,
-            api_key=issued["token"],
-            base_url=f"{mesh_public_origin()}/v1",
-            expires_at=issued["expires_at"],
-            models=models,
-            recommended_model=agent_id if agent_id in models else models[0],
-            tool_calling=DEV_AGENT_REGISTRY.get(record.get('control_center_gateway') or agent_id, {}).get('platform') not in {'hermes', 'opencode'},
+            ok=True, scope="account", agent_id=agent_id,
+            api_key=issued["token"], base_url=f"{mesh_public_origin()}/v1",
+            expires_at=issued["expires_at"], models=list(routes),
+            recommended_model=agent_id if agent_id in routes else next(iter(routes), None),
+            tool_calling=all(DEV_AGENT_REGISTRY.get(route['gateway_id'], {}).get('platform')
+                             not in {'hermes', 'opencode'} for route in routes.values()),
         ), 201
 
     @app.get("/v1/models")
     def openai_models():
         valid, reason, payload = validate_ide_token(ide_bearer_token())
         if not valid:
+            if reason == 'account_security_unavailable':
+                return openai_error(reason, 503, "service_unavailable")
             return openai_error(reason, 401, "authentication_error")
-        agent_id = str((payload or {}).get("agent_id") or "")
         now = unix_now()
         return jsonify(
             object="list",
             data=[
-                {"id": model, "object": "model", "created": now, "owned_by": f"mesh:{agent_id}"}
-                for model in ide_models(agent_id)
+                {"id": model, "object": "model", "created": now, "owned_by": f"mesh:{payload['owner_id']}"}
+                for model in ide_token_routes(payload)
             ],
         )
 
@@ -2108,15 +2216,9 @@ def create_app() -> Flask:
     def openai_chat_completions():
         valid, reason, payload = validate_ide_token(ide_bearer_token())
         if not valid:
+            if reason == 'account_security_unavailable':
+                return openai_error(reason, 503, "service_unavailable")
             return openai_error(reason, 401, "authentication_error")
-        agent_id = str((payload or {}).get("agent_id") or "")
-        record = DEV_AGENT_REGISTRY.get(agent_id)
-        gateway_id = (payload or {}).get("gateway_id") or agent_id
-        gateway = DEV_AGENT_REGISTRY.get(gateway_id, {})
-        if (not record or gateway.get("transport") != "connected"
-                or (gateway_id != agent_id and gateway_id not in GATEWAY_SOCKETS)):
-            return openai_error("gateway_not_connected", 503, "service_unavailable")
-
         if request.content_length and request.content_length > 1048576:
             return openai_error("request_too_large", 413)
         body = request.get_json(silent=True)
@@ -2128,8 +2230,16 @@ def create_app() -> Flask:
         if set(body) - allowed_fields:
             return openai_error("unsupported_parameter", 400)
         model = str(body.get("model") or "").strip()
-        if model not in ide_models(agent_id):
+        target = ide_token_routes(payload).get(model)
+        if not target:
             return openai_error("model_not_allowed", 400)
+        account_scope = payload.get("scope") == "mesh-account-ide"
+        agent_id = target["agent_id"] if account_scope else payload["agent_id"]
+        gateway_id = target["gateway_id"]
+        gateway = DEV_AGENT_REGISTRY.get(gateway_id, {})
+        if (gateway.get("transport") != "connected"
+                or (gateway_id != agent_id and gateway_id not in GATEWAY_SOCKETS)):
+            return openai_error("gateway_not_connected", 503, "service_unavailable")
         messages = body.get("messages")
         if not isinstance(messages, list) or not messages:
             return openai_error("messages_required", 400)
@@ -2141,15 +2251,19 @@ def create_app() -> Flask:
         requested_stream = bool(body.get("stream"))
         relay_body = dict(body)
         relay_body["stream"] = False
+        if account_scope:
+            # The gateway receives its canonical enrolled role, never a mutable
+            # display-name alias or a caller-supplied host/runtime selection.
+            relay_body["model"] = target["agent_id"]
         # Caller hints never join another token's or role's native/private session.
         user_hint = body.get("user", "")
         if not isinstance(user_hint, str) or len(user_hint) > 1024:
             return openai_error("invalid_user", 400)
         relay_body["user"] = hashlib.sha256(json.dumps([
-            payload["owner_id"], agent_id, model, payload["jti"], user_hint,
+            payload["owner_id"], target["agent_id"], relay_body["model"], payload["jti"], user_hint,
         ], separators=(",", ":")).encode()).hexdigest()
 
-        ok, error, response = dispatch_ide_chat(agent_id, relay_body)
+        ok, error, response = dispatch_ide_chat(agent_id, relay_body, owner_id=payload["owner_id"], target_binding=target)
         if not ok:
             status = 504 if error == "ide_request_timeout" else 502
             return openai_error(error, status, "upstream_error")
@@ -2160,6 +2274,10 @@ def create_app() -> Flask:
         completion = response_payload.get("completion")
         if not isinstance(completion, dict):
             return openai_error("invalid_agent_completion", 502, "upstream_error")
+        if account_scope:
+            if account_ide_routes(payload["owner_id"]).get(model) != target:
+                return openai_error("ide_role_binding_invalid", 502, "upstream_error")
+            completion = {**completion, "model": model}
 
         if not requested_stream:
             return jsonify(completion)
@@ -2640,6 +2758,9 @@ def create_app() -> Flask:
                 "fingerprint": fingerprint_for(agent_name, public_key, ""),
             }
             with LIVE_LOCK:
+                from mesh_removal import REMOVED_AGENT_IDS
+                if agent_id in REMOVED_AGENT_IDS:
+                    return jsonify(ok=False, error="device_credential_revoked"), 401
                 DEV_AGENT_REGISTRY[agent_id] = record
 
         device_owner = str((device_payload or {}).get("owner_id") or "").strip()
@@ -3154,7 +3275,14 @@ def create_app() -> Flask:
     @app.post("/api/rooms/group/message")
     @require_session
     def send_group_message():
-        payload = request.get_json(silent=True) or {}
+        from mesh_agent_management import same_origin
+        if not same_origin():
+            return jsonify(ok=False, error='same_origin_required'), 403
+        if request.content_length and request.content_length > 16384:
+            return jsonify(ok=False, error='payload_too_large'), 413
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(ok=False, error='invalid_request'), 400
         text = str(payload.get("text", "")).strip()
         requested_ids = payload.get("agent_ids") or []
 
@@ -3162,16 +3290,18 @@ def create_app() -> Flask:
             return jsonify(ok=False, error="message_required"), 400
         if len(text) > 4000:
             return jsonify(ok=False, error="message_too_long"), 400
-        if not isinstance(requested_ids, list) or not requested_ids:
+        if (not isinstance(requested_ids, list) or not 1 <= len(requested_ids) <= 16
+                or any(not isinstance(aid, str) or len(aid) > 160 for aid in requested_ids)):
             return jsonify(ok=False, error="agent_ids_required"), 400
 
+        requested_ids = list(dict.fromkeys(requested_ids))
         request_id = secrets.token_urlsafe(10)
         results = []
 
         for agent_id in requested_ids:
             record = DEV_AGENT_REGISTRY.get(str(agent_id))
             allowed, _reason = ownership_can_access(record, current_mesh_user_id())
-            if not record or not allowed:
+            if not record or not allowed or record.get("owner_id") != current_mesh_user_id():
                 results.append({"agent_id": agent_id, "ok": False, "error": "agent_not_found"})
                 continue
 
@@ -3184,7 +3314,12 @@ def create_app() -> Flask:
                 },
             })
 
-            ok, error = send_gateway_message(str(agent_id), {
+            host_id = record.get('control_center_gateway') or agent_id
+            host = DEV_AGENT_REGISTRY.get(host_id, {})
+            if host.get('owner_id') != current_mesh_user_id() or host.get('trust_state') != 'verified':
+                results.append({'agent_id': agent_id, 'ok': False, 'error': 'verified_host_required'})
+                continue
+            ok, error = send_gateway_message(host_id, {
                 "type": "message_request",
                 "request_id": request_id,
                 "timestamp": utcnow(),
@@ -3192,6 +3327,7 @@ def create_app() -> Flask:
                     "text": text,
                     "sender": session["mesh_user"]["display_name"],
                     "room": "group",
+                    "target_agent_id": agent_id,
                     "participants": requested_ids,
                 },
             })
@@ -3541,19 +3677,18 @@ def create_app() -> Flask:
     @app.delete("/api/agents/<agent_id>")
     @require_session
     def remove_agent(agent_id: str):
-        if agent_id not in DEV_AGENT_REGISTRY:
-            return jsonify(ok=False, error="agent_not_found"), 404
+        from mesh_agent_management import same_origin
+        from mesh_removal import remove_owned_agent
+        if not same_origin():
+            return jsonify(ok=False, error='same_origin_required'), 403
         with LIVE_LOCK:
-            gateway = GATEWAY_SOCKETS.pop(agent_id, None)
-            CLIENT_SOCKETS.pop(agent_id, None)
-            EVENT_BUFFERS.pop(agent_id, None)
-        try:
-            if gateway:
-                gateway.close()
-        except (OSError, RuntimeError):
-            pass
-        removed = DEV_AGENT_REGISTRY.pop(agent_id)
-        return jsonify(ok=True, removed={"id": removed["id"], "name": removed["name"]})
+            removed = remove_owned_agent(agent_id, current_mesh_user_id(), DEV_AGENT_REGISTRY, GATEWAY_SOCKETS)
+            if removed is None:
+                return jsonify(ok=False, error='agent_not_found'), 404
+            for aid in removed['ids']:
+                CLIENT_SOCKETS.pop(aid, None)
+                EVENT_BUFFERS.pop(aid, None)
+        return jsonify(ok=True, removed=removed)
 
     @sock.route("/ws/gateway/<agent_id>")
     def gateway_socket(ws, agent_id: str):

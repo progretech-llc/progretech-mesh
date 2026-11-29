@@ -50,6 +50,8 @@ class CloudManagementTests(unittest.TestCase):
         with self.client.session_transaction() as s: s['mesh_user'] = {'id':'owner','display_name':'Owner'}
         self.headers = {'Origin':'http://localhost'}
     def tearDown(self):
+        from mesh_removal import REMOVED_AGENT_IDS
+        REMOVED_AGENT_IDS.clear()
         main.DEV_AGENT_REGISTRY.clear(); main.DEV_AGENT_REGISTRY.update(self.registry)
         main.GATEWAY_SOCKETS.clear(); main.GATEWAY_SOCKETS.update(self.gateways)
     def test_role_message_targets_parent_gateway(self):
@@ -62,13 +64,14 @@ class CloudManagementTests(unittest.TestCase):
         with self.client.session_transaction() as s: s['mesh_user']={'id':'other','display_name':'Other'}
         self.assertEqual(self.client.post('/api/agents/rend--researcher/management',json={'action':'communication.get'},headers=self.headers).status_code,404)
         self.assertEqual(self.client.post('/api/agents/rend--researcher/pair-token',json={},headers=self.headers).status_code,409)
-    def test_remove_only_after_host_acknowledges(self):
-        with patch('mesh_agent_management.control_relay.dispatch', return_value=({'ok':False,'error':'host_busy'},502)):
-            self.assertEqual(self.client.post('/api/agents/rend--researcher/management',json={'action':'enrollment.remove'},headers=self.headers).status_code,502)
-            self.assertIn('rend--researcher',main.DEV_AGENT_REGISTRY)
-        with patch('mesh_agent_management.control_relay.dispatch', return_value=({'ok':True,'result':{}},200)):
-            self.assertEqual(self.client.post('/api/agents/rend--researcher/management',json={'action':'enrollment.remove'},headers=self.headers).status_code,200)
-            self.assertNotIn('rend--researcher',main.DEV_AGENT_REGISTRY);self.assertIn('rend',main.DEV_AGENT_REGISTRY)
+    def test_remove_is_independent_of_host_acknowledgement(self):
+        main.GATEWAY_SOCKETS.clear()
+        with patch('mesh_agent_management.control_relay.dispatch') as relay:
+            response=self.client.post('/api/agents/rend--researcher/management',json={'action':'enrollment.remove'},headers=self.headers)
+            self.assertEqual(response.status_code,200)
+            self.assertNotIn('rend--researcher',main.DEV_AGENT_REGISTRY)
+            self.assertIn('rend',main.DEV_AGENT_REGISTRY)
+            relay.assert_not_called()
     def test_offline_and_malformed_requests_do_not_dispatch(self):
         main.GATEWAY_SOCKETS.clear()
         with patch('mesh_agent_management.control_relay.dispatch') as relay:

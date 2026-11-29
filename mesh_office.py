@@ -24,17 +24,27 @@ def register_office_routes(app, require_session, user_id, registry, gateways, se
         record = registry.get(agent_id)
         if not record or record.get('owner_id') != user_id():
             return jsonify(ok=False, error='agent_not_found'), 404
+        body = request.get_json(silent=True)
+        try:
+            validate_office(body)
+        except (ValueError, TypeError):
+            return jsonify(ok=False, error='invalid_office_request'), 400
+        if body['operation'] == 'archive':
+            # Legacy clients call this route for "Remove from office". Membership
+            # belongs to the account even if its native host cannot answer.
+            if not record.get('office_agent_id') or body['args']['id'] != record['office_agent_id']:
+                return jsonify(ok=False, error='office_agent_binding_mismatch'), 400
+            from mesh_removal import remove_owned_agent
+            from main import LIVE_LOCK
+            with LIVE_LOCK:
+                removed = remove_owned_agent(agent_id, user_id(), registry, gateways)
+            return jsonify(ok=True, result={'removed': removed})
         host_id = record.get('control_center_gateway') or agent_id
         host = registry.get(host_id, {})
         if host.get('owner_id') != user_id() or host.get('trust_state') != 'verified':
             return jsonify(ok=False, error='verified_host_required'), 403
         if host_id not in gateways:
             return jsonify(ok=False, error='gateway_not_connected'), 503
-        body = request.get_json(silent=True)
-        try:
-            validate_office(body)
-        except (ValueError, TypeError):
-            return jsonify(ok=False, error='invalid_office_request'), 400
         result, status = control_relay.dispatch(host_id, 'factory.office', body, send, host_id)
         if result.get('ok'):
             snapshot=result.get('result',{}).get('snapshot',{})

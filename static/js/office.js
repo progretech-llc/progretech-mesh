@@ -8,7 +8,8 @@
   const motion=new MeshFloorMotion(), reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
   let draggingAgent=null,lastFrame=0,lastPaint=0,lastEncounter=0,encounterPending=false;
   let floorEdges=[],floorObjects={},encounterCooldown={};
-  const host=()=>$('officeHost').value;
+  const selection=()=>$('officeHost').value;
+  const host=()=>{const selected=fleet.find(a=>a.id===selection());return selected?.control_center_gateway || selection();};
   const say=text=>{$('officeStatus').textContent=text;};
   const scrum=a=>Boolean(a.isScrumMaster || a.isDirector);
   const stage=t=>t.stage || ({todo:'intake',doing:'working',blocked:'blocked',done:'done'}[t.status] || 'intake');
@@ -16,7 +17,7 @@
   const chatterTab=new MeshChatterTab(MeshRuntime,()=>loadShared());
   async function api(operation,args={}) {
     const gateway=host(),requestEpoch=epoch;
-    if(!gateway)throw Error('Connect an OpenClaw gateway from the agent fleet first.');
+    if(!gateway)throw Error('Enroll an agent from the agent fleet first.');
     const response=await fetch(`/api/agents/${encodeURIComponent(gateway)}/office`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,args})});
     const data=await response.json();
     if(requestEpoch!==epoch)throw Error('Gateway changed; refresh before continuing.');
@@ -59,7 +60,7 @@
     });
     old.forEach(node=>node.remove());
     container.querySelectorAll('[data-agent]').forEach(node=>{
-      node.onclick=()=>{if(node.dataset.dragged==='true'){node.dataset.dragged='false';return;}selected=node.dataset.agent;};
+      node.onclick=()=>{if(node.dataset.dragged==='true'){node.dataset.dragged='false';return;}openAgent(node.dataset.agent);};
       node.ondblclick=()=>makeScrum(node.dataset.agent);
       node.onkeydown=e=>{if(e.key==='Enter' || e.key===' '){e.preventDefault();openAgent(node.dataset.agent);}};
       node.oncontextmenu=e=>{e.preventDefault();openAgent(node.dataset.agent);};
@@ -111,7 +112,7 @@
   async function encounter(now){
     if(encounterPending || now-lastEncounter<3000 || !online || !chatterTab.owns(host(),chatter) || document.hidden)return;
     lastEncounter=now;
-    const busy=occupied(),available=floorAgents().filter(a=>a.roaming && !busy.has(a.id) && a.id!==draggingAgent && a.mesh_agent_id && (encounterCooldown[a.id]||0)<now);
+    const busy=occupied(),available=floorAgents().filter(a=>!a.external && a.office_bound && a.roaming && !busy.has(a.id) && a.id!==draggingAgent && a.mesh_agent_id && (encounterCooldown[a.id]||0)<now);
     const ideas=(chatter.ideas||[]).filter(i=>!i.task_id && i.host===host().split('--')[0] && i.reviews.length<5);
     const found=motion.nearby(available,positions,ideas,chatter.experimental_group_chat);if(!found)return;
     encounterPending=true;const generation=epoch;
@@ -140,26 +141,30 @@
   async function makeScrum(id){
     if(!online)return;
     const a=snapshot.agents.find(a=>a.id===id);if(!a || scrum(a))return;
+    if(a.external || !a.office_bound){say('Open this agent’s work board before selecting its Scrum Master.');return;}
     try{await api('orchestrator.set',{id});await refresh();say(`${a.name} is now Scrum Master.`);if($('agentDialog').open)$('agentDialog').close();}catch(e){say(e.message);}
   }
   function openAgent(id){
     selected=id;const a=snapshot.agents.find(a=>a.id===id);if(!a)return;
     $('agentName').textContent=a.name;$('agentDetail').textContent=[scrum(a)?'Scrum Master':a.role,a.native?.runtime,a.native?.model].filter(Boolean).join(' · ');
-    $('makeScrumMaster').disabled=scrum(a)||!online;
+    $('makeScrumMaster').disabled=scrum(a)||!online||a.external||!a.office_bound;
     const binding=a.mesh_agent_id || fleet.find(f=>(f.control_center_gateway===host()||f.id===host())&&f.runtime_id===(a.native?.runtime_id||a.runtime_id))?.id;
     $('agentMemory').hidden=!binding;$('agentMemory').onclick=()=>{$('agentDialog').close();MeshMemory.open(binding,a.name);};
     $('agentTerminal').hidden=!binding;if(binding)$('agentTerminal').href='/agents/'+encodeURIComponent(binding)+'/terminal';
+    $('agentOpenBoard').disabled=!binding;
+    $('agentOpenBoard').onclick=()=>{if(binding){$('officeHost').value=binding;$('officeHost').onchange();}};
+    $('agentConversation').hidden=!binding;if(binding)$('agentConversation').href='/?agent='+encodeURIComponent(binding);
     $('agentDialog').showModal();
   }
   $('makeScrumMaster').onclick=()=>makeScrum(selected);
-  function options(includeDefault=true){return (includeDefault?'<option value="">Scrum Master chooses</option>':'')+snapshot.agents.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}${scrum(a)?' · Scrum Master':''}</option>`).join('');}
+  function options(includeDefault=true){return (includeDefault?'<option value="">Scrum Master chooses</option>':'')+snapshot.agents.filter(a=>a.office_bound && !a.external).map(a=>`<option value="${esc(a.id)}">${esc(a.name)}${scrum(a)?' · Scrum Master':''}</option>`).join('');}
   function renderBoard(){
     if(draggedTask)return;
     const query=$('taskSearch').value.trim().toLowerCase(),filter=$('taskFilter').value;
     const tasks=snapshot.tasks.filter(t=>(!filter||t.assignee===filter)&&(!query||(t.title+' '+(t.description||'')).toLowerCase().includes(query)));
     $('officeBoard').innerHTML=Object.entries(stages).map(([key,label])=>{
       const rows=tasks.filter(t=>stage(t)===key).sort((a,b)=>(a.order??a.position??0)-(b.order??b.position??0)||(b.priority||0)-(a.priority||0));
-      return `<section class="office-column" data-stage="${key}" aria-label="${label}" tabindex="0"><h3>${label}<span>${rows.length}</span></h3>${rows.map(t=>`<article class="mission-card ${key}" data-task="${esc(t.id)}" tabindex="0" role="button" aria-label="Open ${esc(t.title)}" draggable="${online&&!t.running}"><h4>${esc(t.title)}</h4><p>${esc(agentName(t.assignee))}</p>${(t.dependsOn||[]).some(id=>!snapshot.tasks.some(d=>d.id===id&&stage(d)==='done'))?'<p>Waiting on dependencies</p>':''}${key==='blocked'?'<p>Input or resolution needed</p>':''}<div class="task-card-meta"><span>${t.running?'● Working':esc(t.id.slice(-6))}</span><span>${(t.comments||[]).length} comments${t.priority?' · P'+esc(t.priority):''}</span></div></article>`).join('')||'<p class="empty-column">Drop a task here</p>'}</section>`;
+      return `<section class="office-column" data-stage="${key}" aria-label="${label}" tabindex="0"><h3>${label}<span>${rows.length}</span></h3>${rows.map(t=>`<article class="mission-card ${key}" data-task="${esc(t.id)}" tabindex="0" role="button" aria-label="Open ${esc(t.title)}" draggable="${online&&!t.running}"><h4>${esc(t.title)}</h4><p>${esc(agentName(t.assignee))}</p>${(t.dependsOn||[]).some(id=>!snapshot.tasks.some(d=>d.id===id&&stage(d)==='done'))?'<p>Waiting on dependencies</p>':''}${key==='blocked'?'<p>Input or resolution needed</p>':''}<div class="task-card-meta"><span>${t.running?'● Working':t.scheduledAt?'Scheduled '+esc(new Date(t.scheduledAt).toLocaleString()):esc(t.id.slice(-6))}</span><span>${(t.comments||[]).length} comments${t.priority?' · P'+esc(t.priority):''}</span></div></article>`).join('')||'<p class="empty-column">Drop a task here</p>'}</section>`;
     }).join('');
     $('officeBoard').querySelectorAll('[data-task]').forEach(card=>{
       card.onclick=()=>openTask(card.dataset.task);card.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();openTask(card.dataset.task);}};
@@ -183,6 +188,11 @@
     for(const node of f.elements)node.disabled=!online||Boolean(t.running);
     $('taskStage').innerHTML=Object.entries(stages).map(([s,label])=>`<option value="${s}">${label}</option>`).join('');$('taskStage').value=stage(t);$('taskStage').disabled=!online||Boolean(t.running);$('moveTask').disabled=!online||Boolean(t.running);
     $('deleteTask').disabled=!online||Boolean(t.running);$('runTask').disabled=!online||Boolean(t.running)||snapshot.paused||!snapshot.runtimeReady||stage(t)==='done';
+    const scheduled=t.scheduledAt ? new Date(t.scheduledAt) : null;
+    if(document.activeElement!==$('taskScheduleAt'))$('taskScheduleAt').value=scheduled?new Date(scheduled.getTime()-scheduled.getTimezoneOffset()*60000).toISOString().slice(0,16):'';
+    for(const id of ['taskScheduleAt','saveTaskSchedule'])$(id).disabled=!online||Boolean(t.running)||t.status!=='todo';
+    $('cancelTaskSchedule').disabled=!online||Boolean(t.running)||!t.scheduledAt;
+    $('taskScheduleStatus').textContent=t.scheduledAt?'Scheduled for '+scheduled.toLocaleString()+'. Runs while the host is connected; a missed start resumes after reconnect.':'Runs through this agent’s native host while connected. Approvals and dependencies still apply.';
     const question=(t.humanQA||[]).filter(q=>!q.a).at(-1);$('taskQuestion').hidden=!question;$('taskQuestionText').textContent=question?.q||'';
     $('taskResult').hidden=!t.result;$('taskResult').querySelector('pre').textContent=t.result||'';
     $('taskComments').innerHTML=(t.comments||[]).map(c=>`<li><strong>${esc(c.author||'Agent')}</strong><small>${esc(c.createdAt?new Date(c.createdAt).toLocaleString():'')}${c.kind?' · '+esc(c.kind):''}</small>${esc(c.text)}</li>`).join('')||'<li class="muted">No comments yet. Context stays with this task.</li>';
@@ -196,6 +206,8 @@
   $('taskEditForm').onsubmit=e=>{e.preventDefault();const f=e.target;taskMutation('task.update',{title:f.elements.title.value,description:f.elements.description.value,assignee:f.elements.assignee.value,dependsOn:[...f.elements.dependsOn.selectedOptions].map(o=>o.value),priority:Number(f.elements.priority.value)});};
   $('moveTask').onclick=async()=>{await move(taskId,$('taskStage').value);const t=snapshot.tasks.find(t=>t.id===taskId);if(t)fillTask(t);};
   $('runTask').onclick=()=>taskMutation('run',{});
+  $('taskScheduleForm').onsubmit=e=>{e.preventDefault();const due=new Date($('taskScheduleAt').value);if(!Number.isFinite(due.getTime())||due.getTime()<=Date.now()){$('taskError').textContent='Choose a future date and time.';return;}taskMutation('task.schedule',{at:due.toISOString()});};
+  $('cancelTaskSchedule').onclick=()=>taskMutation('task.schedule',{at:''});
   $('taskCommentForm').onsubmit=async e=>{e.preventDefault();const text=e.target.elements.text.value;await taskMutation('task.comment',{text});if(!$('taskError').textContent)e.target.reset();};
   $('taskAnswerForm').onsubmit=e=>{e.preventDefault();taskMutation('task.approve',{answer:e.target.elements.answer.value},id=>snapshot.paused?Promise.resolve():start(id));};
   $('deleteTask').onclick=async()=>{if(!confirm('Delete this task? Its removal is recorded in the host activity history.'))return;try{await api('task.delete',{id:taskId});$('taskDialog').close();taskId=null;await refresh();}catch(e){$('taskError').textContent=e.message;}};
@@ -212,15 +224,18 @@
     try{
       const response=await fetch('/api/status');if(!response.ok)throw Error('Fleet status unavailable.');
       const status=await response.json();if(requestEpoch!==epoch)return;fleet=status.agents||[];
-      const hosts=fleet.filter(a=>!a.control_center_gateway && !a.office_worker && a.trust_state==='verified');
-      const selectedHost=host();
-      const choices=hosts.map(a=>[a.id,`${a.name} · ${a.transport==='connected'?'connected':'offline'}`]);
+      const hosts=MeshRuntime.enrolledFleet(fleet);
+      const selectedHost=selection();
+      const choices=hosts.map(a=>[a.id,`${a.name} · ${a.transport==='connected'?'connected':'offline'}${a.trust_state!=='verified'?' · verification required':''}`]);
       if(JSON.stringify([...$('officeHost').options].map(o=>[o.value,o.text]))!==JSON.stringify(choices)){
         $('officeHost').replaceChildren(...choices.map(([id,label])=>new Option(label,id)));
         if(hosts.some(a=>a.id===selectedHost))$('officeHost').value=selectedHost;
       }
-      if(!host())throw Error('Generate a connection prompt from the agent fleet to connect your gateway.');
-      const gateway=hosts.find(a=>a.id===host());
+      snapshot=MeshRuntime.unifiedOffice(snapshot || {agents:[],tasks:[],interactions:[]},fleet,host());renderFloor();
+      if(!selection())throw Error('Generate a connection prompt from the agent fleet to enroll an agent.');
+      const member=hosts.find(a=>a.id===selection());
+      if(member?.trust_state!=='verified')throw Error('Complete this agent’s verification from the agent fleet.');
+      const gateway=fleet.find(a=>a.id===host());
       if(gateway?.transport!=='connected')throw Error('Your gateway is offline. Mesh will reconnect when it becomes available.');
       const result=await api('snapshot');if(requestEpoch!==epoch)return;
       snapshot=MeshRuntime.unifiedOffice(result.snapshot,fleet,host());online=true;
@@ -228,10 +243,10 @@
       if(document.activeElement!==$('maxIterations'))$('maxIterations').value=snapshot.maxIterations;
       $('officeRuntimeNotice').textContent=MeshRuntime.officeReadinessNotice(snapshot);
       const filter=$('taskFilter').value;$('taskFilter').innerHTML='<option value="">All agents</option>'+options(false);$('taskFilter').value=filter;
-      renderFloor();renderBoard();say(snapshot.paused?'Work paused · your board remains available':'Connected · tasks and agent state come from your gateway');
+      renderFloor();renderBoard();say(snapshot.paused?'Work paused · your board remains available':'Connected · all enrolled agents are shown; this board belongs to the selected agent’s host');
       if($('taskDialog').open && $('taskEditForm').dataset.dirty!=='true' && !$('taskDialog').contains(document.activeElement?.closest('input,textarea,select'))) {const current=snapshot.tasks.find(t=>t.id===taskId);if(current)fillTask(current);}
       if($('taskDialog').open && !snapshot.tasks.some(t=>t.id===taskId)){$('taskDialog').close();taskId=null;}
-    }catch(e){if(requestEpoch!==epoch)return;online=false;$('officeSignal').classList.remove('online');for(const id of ['openMission','officePause','saveOfficeSettings'])$(id).disabled=true;if(snapshot){snapshot.agents=snapshot.agents.map(a=>({...a,native:{...(a.native||{}),transport:'not-connected'}}));renderFloor();}renderLinks();say(e.message);}
+    }catch(e){if(requestEpoch!==epoch)return;online=false;$('officeSignal').classList.remove('online');for(const id of ['openMission','officePause','saveOfficeSettings'])$(id).disabled=true;if(snapshot){renderFloor();}renderLinks();say(e.message);}
     finally{pending=false;}
   }
   async function loadShared(){

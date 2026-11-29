@@ -16,6 +16,8 @@ def test_bundle_is_reproducible_and_contains_all_host_sources():
         assert all(item.date_time == (1980,1,1,0,0,0) for item in archive.infolist())
         assert archive.read('control_center/portable_host.py') == (ROOT/'control_center/portable_host.py').read_bytes()
         assert archive.read('office/engine.mjs') == (ROOT/'office/engine.mjs').read_bytes()
+        for path in (ROOT/'gateway').glob('native*.py'):
+            assert archive.read('gateway/'+path.name)==path.read_bytes()
     prompt = host_setup_prompt(ROOT, 'https://mesh.example', 'sample')
     assert digest in prompt
     assert '--gateway sample' in prompt
@@ -76,3 +78,14 @@ def test_bootstrap_verifies_bundle_before_writing_and_keeps_plugin_token_format(
     assert credential['version'] == 1 and len(credential['token']) >= 24
     assert json.loads((state/'control-center-bindings.json').read_text()) == {'sample':'main'}
     assert json.loads((state/'portable-host.json').read_text())['python'] == str(python)
+
+
+def test_native_adapters_are_fingerprinted_and_packaged_for_customer_install(tmp_path):
+    from gateway.platform_release import installed
+    data,_=host_bundle(ROOT)
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:archive.extractall(tmp_path)
+    original=installed(tmp_path)
+    assert original
+    adapter=tmp_path/'gateway/native_collaboration.py'
+    adapter.write_text(adapter.read_text()+'\n# fingerprint check\n')
+    assert installed(tmp_path)!=original

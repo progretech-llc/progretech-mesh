@@ -1,10 +1,9 @@
-import { fileURLToPath as meshFileURLToPath } from "node:url";
-// engine.ts
+// office/engine.ts
 import { readFileSync as readFileSync2, writeFileSync as writeFileSync2, mkdirSync as mkdirSync2, renameSync as renameSync2, unlinkSync as unlinkSync2 } from "node:fs";
 import { join as join3, isAbsolute as isAbsolute3 } from "node:path";
 import { randomUUID } from "node:crypto";
 
-// ../vendor/munder-difflin/src/main/hive.ts
+// vendor/munder-difflin/src/main/hive.ts
 import {
   existsSync,
   mkdirSync,
@@ -28,7 +27,7 @@ import { homedir as homedir2 } from "node:os";
 import { spawnSync, spawn } from "node:child_process";
 import { randomBytes, createHash } from "node:crypto";
 
-// ../vendor/munder-difflin/src/shared/claudeCommands.ts
+// vendor/munder-difflin/src/shared/claudeCommands.ts
 var COMMAND_GROUPS = [
   {
     title: "SESSION",
@@ -154,7 +153,7 @@ var COMMAND_GROUPS = [
   }
 ];
 
-// ../vendor/munder-difflin/src/shared/codexCommands.ts
+// vendor/munder-difflin/src/shared/codexCommands.ts
 var CODEX_COMMAND_GROUPS = [
   {
     title: "SESSION",
@@ -211,7 +210,7 @@ var CODEX_COMMAND_GROUPS = [
   }
 ];
 
-// ../vendor/munder-difflin/src/shared/grokCommands.ts
+// vendor/munder-difflin/src/shared/grokCommands.ts
 var GROK_COMMAND_GROUPS = [
   {
     title: "SESSION",
@@ -242,7 +241,7 @@ var GROK_COMMAND_GROUPS = [
   }
 ];
 
-// ../vendor/munder-difflin/src/shared/agentProvider.ts
+// vendor/munder-difflin/src/shared/agentProvider.ts
 var AGENT_PROVIDER_PRESETS = [
   {
     id: "claude",
@@ -694,7 +693,7 @@ function bridgeOf(provider) {
   return void 0;
 }
 
-// ../vendor/munder-difflin/src/shared/mcpCatalog.ts
+// vendor/munder-difflin/src/shared/mcpCatalog.ts
 var MCP_CATALOG = [
   // ─── Safe, read-only, no-secret — shipped ON ──────────────────────────────
   {
@@ -797,7 +796,7 @@ var MCP_CATALOG = [
   }
 ];
 
-// ../vendor/munder-difflin/src/shared/broadcast.ts
+// vendor/munder-difflin/src/shared/broadcast.ts
 function selectBroadcastTargets(agents, fromId) {
   return Object.keys(agents).filter((id) => {
     const agent2 = agents[id];
@@ -809,7 +808,7 @@ function selectBroadcastTargets(agents, fromId) {
   });
 }
 
-// ../vendor/munder-difflin/src/shared/agentRole.ts
+// vendor/munder-difflin/src/shared/agentRole.ts
 var TRANSIENT_ROLE_RE = /^(on\s+)?standby$|^(idle|awaiting|paused|resumed|working|thinking|archived|starting up|reconnecting…?|running the floor|a fresh harness)$/i;
 function isDurableRole(text) {
   const value = (text ?? "").trim();
@@ -826,7 +825,7 @@ function preferredAgentRole(candidate, fallback, isGod = false) {
   return isGod ? "orchestrator (god)" : "agent";
 }
 
-// ../vendor/munder-difflin/src/shared/taskLedger.ts
+// vendor/munder-difflin/src/shared/taskLedger.ts
 function isRawTask(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
@@ -850,7 +849,7 @@ function mergeTaskLedger(existing, incoming) {
   });
 }
 
-// ../vendor/munder-difflin/src/main/fs.ts
+// vendor/munder-difflin/src/main/fs.ts
 import { constants } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
@@ -869,14 +868,14 @@ function expandTilde(p) {
   return resolve(out);
 }
 
-// ../vendor/munder-difflin/src/shared/godIdentity.ts
+// vendor/munder-difflin/src/shared/godIdentity.ts
 var DEFAULT_GOD_NAME = "Michael";
 function resolveGodName(persistedName) {
   const trimmed = persistedName?.trim();
   return trimmed ? trimmed : DEFAULT_GOD_NAME;
 }
 
-// ../vendor/munder-difflin/src/main/hive.ts
+// vendor/munder-difflin/src/main/hive.ts
 var HOP_CAP = 12;
 function sleepSync(ms) {
   const sab = new SharedArrayBuffer(4);
@@ -975,8 +974,6 @@ var HiveManager = class {
     this.getHome = getHome;
     this.emit = emit;
   }
-  getHome;
-  emit;
   routerTimer = null;
   /** The embedded OTLP collector's loopback URL, set by the main process once the
    *  collector is bound (telemetry.ts). null = telemetry off → no OTel env is
@@ -1272,6 +1269,13 @@ ELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"
     const identity = join2(dir, "identity.md");
     writeFileSync(identity, this.identityText(meta), "utf8");
     if (opts.skillsDir) this.copyBundledSkills(opts.skillsDir, join2(dir, ".claude", "skills"));
+    const memory = join2(dir, "memory.md");
+    if (!existsSync(memory)) {
+      writeFileSync(memory, `# Memory \u2014 ${meta.name} (${meta.id})
+
+_Append durable facts, decisions, and context below._
+`, "utf8");
+    }
     ensureMineIgnore(dir);
     const cursor = join2(dir, "cursor.json");
     if (!existsSync(cursor)) this.writeJson(cursor, { lastProcessed: null });
@@ -1818,7 +1822,7 @@ ELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"
     const godRegistry = meta.isAssistant ? this.registry() : null;
     const godNameForPrompt = godRegistry ? resolveGodName(godRegistry.agents[godRegistry.godId ?? "god"]?.name) : "";
     const ctxLine = "LIVE CONTEXT: each agent row in the LIVE ROSTER carries a `ctx NN%` tag \u2014 its live context-window occupancy. Treat it as the real headroom signal when routing: prefer an agent with a LOW `ctx` for a big task; treat a HIGH `ctx` (near 100%) as busy rather than idle, even if the cumulative token count looks modest.";
-    const memoryLine = 'Durable memory is Hindsight, shared across factory tools. Use the runtime-bound memory tools with an explicit canonical project. Unassigned workers use factory-worker; never impersonate a named role. Follow the current owner and project memory policy. Do not write memory.md or mine transcripts.';
+    const memoryLine = semanticMemory ? 'Semantic memory: the whole hive shares a searchable MemPalace at the path in your MEMPALACE_PALACE_PATH environment variable. To recall relevant past knowledge across the team, run `mempalace search "<query>"`; run `mempalace wake-up` at the start of a task for a memory digest. Your notes in memory.md are mined into the palace automatically \u2014 write durable facts there.' : "";
     const hiveNode = this.nodeCommand();
     const kgCli = kgCliPath || (process.platform === "win32" ? "%KG_CLI%" : "$KG_CLI");
     const knowledgeLine = knowledgeGraph ? `Enterprise knowledge: this organisation has a private Knowledge Graph of its own documents, policies, and business context. When a task needs that context \u2014 company-specific facts, house style, internal processes \u2014 query it instead of guessing: run \`"${hiveNode}" "${kgCli}" search "<query>"\` for ranked passages, \`"${hiveNode}" "${kgCli}" list\` to see what is available, and \`"${hiveNode}" "${kgCli}" get <id>\` for a full document. (That first path is the harness's bundled Node \u2014 use it instead of bare \`node\`, which may not be on your PATH.)` : "";
@@ -1833,10 +1837,10 @@ ELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"
       `Your private workspace is ${dir}. The shared hive is ${root}. Full protocol: ${inRoot("PROTOCOL.md")}.`,
       "",
       "HIVE PROTOCOL \u2014 follow it every task:",
-      `1. At the START of a task, recall relevant Hindsight project evidence and read EVERY file in ${inDir("inbox")} (messages other agents sent you). After handling an inbox message, move its file into ${inDir("inbox", ".done")}.`,
-      `2. Record reviewed activities and evidence-linked lessons through the bound Hindsight helper.`,
+      `1. At the START of a task, read ${inDir("memory.md")} and EVERY file in ${inDir("inbox")} (messages other agents sent you). After handling an inbox message, move its file into ${inDir("inbox", ".done")}.`,
+      `2. Record durable facts, decisions, and context by appending to ${inDir("memory.md")}.`,
       `3. To ask another agent for something or share information, write ONE message JSON into ${inDir("outbox")} (schema in PROTOCOL.md). NEVER write into another agent's folder \u2014 the orchestrator delivers your outbox.`,
-      "4. At the END of a task, record a structured reviewed Hindsight activity and verify exact recall.",
+      "4. At the END of a task, append what you learned to memory.md so future-you remembers.",
       guardrailsLine,
       memoryLine,
       knowledgeLine,
@@ -2135,14 +2139,24 @@ ELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"
     return true;
   }
   memory(id) {
-    const result = spawnSync(process.env.PROGRETECH_OFFICE_MEMORY_HELPER || process.env.MESH_PYTHON || "python3", process.env.PROGRETECH_OFFICE_MEMORY_HELPER ? [] : [meshFileURLToPath(new URL("../control_center/office_memory.py", import.meta.url))], {
-      input: JSON.stringify({action:"get",subject:id,namespace:createHash("sha256").update(this.root()).digest("hex").slice(0,20)}), encoding:"utf8",timeout:15000,
-      env:process.env,maxBuffer:1024*1024
-    });
-    if (result.status !== 0) return "Hindsight memory unavailable on this host; no memory was recalled. Configure the identity-bound factory memory helper.";
-    return JSON.parse(result.stdout).text;
+    const p = join2(this.agentDir(id), "memory.md");
+    return existsSync(p) ? readFileSync(p, "utf8") : "";
   }
-  hasMemory(id) { return false; } // Memory is available on demand from Hindsight.
+  /** Whether an agent has recorded NON-TRIVIAL memory — i.e. has appended real
+   *  notes beyond the boilerplate header ensureAgent seeds. Lets the voice
+   *  read-layer answer "what has the team remembered" and enumerate who has
+   *  anything worth reading (every registered agent technically has a memory.md,
+   *  but most of the floor's history lives in a handful of them). Cheap: reads a
+   *  small markdown file; never throws. Works for ANY id, active OR archived. */
+  hasMemory(id) {
+    const p = join2(this.agentDir(id), "memory.md");
+    if (!existsSync(p)) return false;
+    try {
+      return readFileSync(p, "utf8").trim().length > 200;
+    } catch {
+      return false;
+    }
+  }
   inbox(id) {
     return this.listMessages(join2(this.agentDir(id), "inbox"));
   }
@@ -2998,7 +3012,7 @@ only thing that moves messages between agents.
 
 ## Your workspace \u2014 \`agents/<your-id>/\`
 - \`identity.md\`  \u2014 who you are (read-only; the harness writes it).
-- \`memory.md\`    \u2014 retired; use the bound Hindsight tools for reviewed durable memory.
+- \`memory.md\`    \u2014 your long-term memory. Read at the start of a task; append to it as you learn.
 - \`inbox/\`       \u2014 messages addressed to you. Read them at the start of a task.
 - \`inbox/.done/\` \u2014 move a message here once you've handled it.
 - \`outbox/\`      \u2014 drop messages here to send them. The harness delivers them.
@@ -3083,7 +3097,7 @@ You (god) are responsible for situational awareness. To see the live state of ev
 breaker level, last tool, last-active time, and inbox backlog. Pair it with \`registry.json\` (the roster)
 and \`log.jsonl\` (the event feed). IMPORTANT: \`claude agents\` will NOT show your hive's sibling
 sessions (they're spawned independently) \u2014 \`fleet.json\` is your source of truth for them. For a deeper
-look at one agent, retrieve shared attributed Hindsight records and its \`inbox/\`, or send it a \`query\`. A full
+look at one agent, read its \`agents/<id>/memory.md\` and \`inbox/\`, or send it a \`query\`. A full
 Claude Code command reference (slash = your own session only; CLI = your shell, can target the fleet)
 is in \`COMMANDS.md\` in the hive root.
 
@@ -3123,12 +3137,16 @@ request is NOT failed or deleted, it waits in \`spawn-requests/\` and runs if th
 If a request of yours has sat there without moving, that is why, and it is a decision to raise with the
 human rather than retry. Route work to an agent already on the floor first either way.
 
-## Durable factory memory
-Hindsight is the sole provider. Use runtime-bound tools and an explicit canonical
-project. Follow the current owner and project memory policy.
-Never create memory.md, mine conversations, or read another role's private bank.
-Record a reviewed activity and verify exact recall after meaningful work.
+## Semantic memory (optional \u2014 when \`mempalace\` is installed)
+When \`MEMPALACE_PALACE_PATH\` is set in your environment, the hive shares a
+searchable MemPalace and you have the \`mempalace\` CLI:
+- \`mempalace search "<query>"\` \u2014 recall relevant past knowledge across the whole
+  team by meaning (not just keywords). Add \`--wing <agent-id>\` to scope to one
+  agent, \`--results N\` to widen.
+- \`mempalace wake-up\` \u2014 a short digest of what matters, good at the start of a task.
 
+Your \`memory.md\` is mined into the palace automatically, so the durable facts you
+write there become searchable by every agent. You don't run \`mine\` yourself.
 `;
 var HOOK_SHIM = `#!/usr/bin/env node
 'use strict';
@@ -3617,7 +3635,7 @@ process.stdin.on('end', () => {
 });
 `;
 
-// ../vendor/munder-difflin/src/main/breaker.ts
+// vendor/munder-difflin/src/main/breaker.ts
 import { createHash as createHash2 } from "node:crypto";
 var LEVELS = ["healthy", "steering", "constrained", "stopped"];
 var rank = (l) => LEVELS.indexOf(l);
@@ -3640,7 +3658,6 @@ var CircuitBreaker = class {
   constructor(getConfig) {
     this.getConfig = getConfig;
   }
-  getConfig;
   agents = /* @__PURE__ */ new Map();
   cfg() {
     const c = this.getConfig() ?? {};
@@ -3856,7 +3873,7 @@ var CircuitBreaker = class {
   }
 };
 
-// ../vendor/munder-difflin/src/main/control.ts
+// vendor/munder-difflin/src/main/control.ts
 var MAX_PENDING_STEERS = 20;
 var ControlRegistry = class {
   map = /* @__PURE__ */ new Map();
@@ -3950,7 +3967,7 @@ var ControlRegistry = class {
   }
 };
 
-// engine.ts
+// office/engine.ts
 var body = JSON.parse(readFileSync2(0, "utf8"));
 var home = body.home;
 if (typeof home !== "string" || !isAbsolute3(home)) throw Error("office_path_invalid");
@@ -4192,6 +4209,18 @@ switch (body.operation) {
     result = { id };
     break;
   }
+  case "task.schedule": {
+    const t = getTask(args.id);
+    editable(t);
+    if (t.status !== "todo") throw Error("task_not_ready");
+    const due = args.at ? Date.parse(args.at) : null;
+    if (args.at && (!Number.isFinite(due) || due <= Date.now())) throw Error("invalid_schedule_time");
+    const scheduledAt = due === null ? null : new Date(due).toISOString();
+    hive.patchTask(t.id, { scheduledAt, queued: Boolean(scheduledAt), updatedAt: now() });
+    log({ kind: "task.scheduled", taskId: t.id, scheduledAt });
+    result = { id: t.id, scheduledAt };
+    break;
+  }
   case "task.update": {
     const t = getTask(args.id);
     editable(t);
@@ -4298,14 +4327,8 @@ switch (body.operation) {
     break;
   case "memory.save":
     agent(args.id);
-    {
-      const saved = spawnSync(process.env.PROGRETECH_OFFICE_MEMORY_HELPER || process.env.MESH_PYTHON || "python3", process.env.PROGRETECH_OFFICE_MEMORY_HELPER ? [] : [meshFileURLToPath(new URL("../control_center/office_memory.py", import.meta.url))], {
-        input:JSON.stringify({action:"save",subject:args.id,namespace:createHash("sha256").update(hive.root()).digest("hex").slice(0,20),text:args.text}),encoding:"utf8",timeout:20000,
-        env:process.env,maxBuffer:1024*1024
-      });
-      if(saved.status!==0) throw Error("hindsight_office_memory_save_failed");
-      result=JSON.parse(saved.stdout);
-    }
+    writeFileSync2(join3(hive.root(), "agents", args.id, "memory.md"), args.text, { mode: 384 });
+    hive.commit("mesh: reviewed office memory");
     break;
   case "mission.queue": {
     if (settings.paused) throw Error("office_paused");
@@ -4320,7 +4343,7 @@ switch (body.operation) {
     if (settings.paused) throw Error("office_paused");
     const tasks = hive.tasks().tasks;
     const task = tasks.find((t) => t.id === args.id);
-    if (!task || task.status !== "todo" || (task.dependsOn || task.deps || []).some((id) => !tasks.some((t) => t.id === id && t.status === "done"))) throw Error("task_not_ready");
+    if (!task || task.status !== "todo" || task.scheduledAt && Date.parse(task.scheduledAt) > Date.now() || (task.dependsOn || task.deps || []).some((id) => !tasks.some((t) => t.id === id && t.status === "done"))) throw Error("task_not_ready");
     const runId = randomUUID();
     hive.patchTask(args.id, { status: "doing", stage: "working", queued: false, runId, activeAgent: args.native ? hive.registry().godId : task.assignee, coordinator: hive.registry().godId, updatedAt: now() });
     log({ kind: "mission.start", taskId: args.id });

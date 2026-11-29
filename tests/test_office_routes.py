@@ -54,3 +54,22 @@ class OfficeRouteTests(unittest.TestCase):
         self.registry['host']['owner_id']='other'
         r=self.client.post('/api/agents/host--codex/office',json={'operation':'snapshot','args':{}},headers={'Origin':'http://localhost'})
         self.assertEqual(r.status_code,403)
+
+
+    def test_legacy_remove_from_office_is_unconditional_for_owner_even_orchestrator(self):
+        self.login()
+        self.registry['host'].update(office_agent_id='native-director',is_orchestrator=True,trust_state='unsigned')
+        self.gateways.clear()
+        with patch('mesh_office.control_relay.dispatch') as relay:
+            response=self.call({'operation':'archive','args':{'id':'native-director'}})
+            self.assertEqual(response.status_code,200)
+            self.assertNotIn('host',self.registry)
+            relay.assert_not_called()
+
+    def test_legacy_remove_requires_exact_bound_member_and_owner(self):
+        self.login()
+        self.registry['host']['office_agent_id']='native-director'
+        self.assertEqual(self.call({'operation':'archive','args':{'id':'other-member'}}).status_code,400)
+        self.assertIn('host',self.registry)
+        self.login('other')
+        self.assertEqual(self.call({'operation':'archive','args':{'id':'native-director'}}).status_code,404)

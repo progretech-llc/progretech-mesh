@@ -26,25 +26,31 @@ def relay(monkeypatch):
     return client,registry
 
 
-def mint(client,agent='host-a--custom_role'):
+def mint(client,agent='host-a--custom_role', legacy=True):
     response=client.post('/api/agents/'+agent+'/ide/token',headers={'Origin':'http://localhost'})
     assert response.status_code==201
+    if legacy:
+        # Retained machine credentials preserve their original exact-role scope.
+        issued = main.issue_ide_token('owner-a', agent)
+        return {**response.json, 'api_key': issued['token'], 'models': main.ide_models(agent)}
     return response.json
 
 
-def test_imported_mint_models_are_role_bound_and_origin_guarded(relay):
+def test_imported_copy_is_account_scoped_and_origin_guarded(relay):
     client,registry=relay
     path='/api/agents/host-a--custom_role/ide/token'
     assert client.post(path).status_code==403
     assert client.post(path,headers={'Origin':'https://foreign.invalid'}).status_code==403
     assert client.post(path,json={'agent_id':'host-b'},headers={'Origin':'http://localhost'}).status_code==400
     assert client.post(path,data='{bad',content_type='application/json',headers={'Origin':'http://localhost'}).status_code==400
-    issued=mint(client)
-    assert issued['models']==['host-a--custom_role','host-a--custom_role-code']
+    issued=mint(client, legacy=False)
+    assert issued['scope']=='account'
+    assert issued['models']==['host-a--custom_role']
     assert issued['recommended_model']=='host-a--custom_role'
     good,reason,payload=main.validate_ide_token(issued['api_key'])
     assert good,reason
-    assert payload['gateway_id']=='host-a' and payload['runtime_id']=='custom_role'
+    assert payload['scope']=='mesh-account-ide' and payload['owner_id']=='owner-a'
+    assert 'gateway_id' not in payload and 'runtime_id' not in payload
     response=client.get('/v1/models',headers={'Authorization':'Bearer '+issued['api_key']})
     assert [m['id'] for m in response.json['data']]==issued['models']
     assert response.headers['Cache-Control']=='no-store'
