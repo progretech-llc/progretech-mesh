@@ -109,7 +109,7 @@
   document.getElementById('ccDefaults').addEventListener('click', () => {
     field('provider').value = 'kokoro'; field('voice').value = 'am_onyx'; field('pitch').value = '4';
     updateControls();
-    notify('Rend’s reference voice copied into this form. Save to apply it to this agent’s preview profile.');
+    notify('Reference voice copied into this form. Save to apply it to this agent’s preview profile.');
   });
   form.addEventListener('submit', (event) => {
     event.preventDefault();

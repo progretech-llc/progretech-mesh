@@ -3,7 +3,7 @@ import json
 from urllib.request import Request, urlopen
 from flask import current_app, g
 
-ISSUER = 'https://codeseal.progretech.com'
+ISSUER = 'https://secureauth.progretech.com'
 
 
 def account_status(subject):
@@ -51,7 +51,7 @@ class AccountBoundSocket:
                 except Exception:
                     valid = False
                 if not valid:
-                    self.close(reason='account_security_revoked')
+                    self.close(reason=1008, message='account_security_revoked')
                     raise RuntimeError('account security revoked')
         return self.socket.send(payload)
 

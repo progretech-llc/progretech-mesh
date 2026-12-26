@@ -14,10 +14,10 @@
   <link rel="manifest" href="{{ url_for('manifest') }}" />
   <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icons/icon-192.png') }}" />
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='mesh-fleet-v27') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='mesh-relay-permanent-v1') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/buddy.css', v=build_id) }}" />
-<link rel="stylesheet" href="/static/css/onboarding.css"><script src="/static/js/onboarding.js" defer></script>
-<link rel="stylesheet" href="/static/analytics/analytics-consent.css"><script defer src="/static/analytics/analytics-consent.js"></script></head>
+<link rel="stylesheet" href="/static/css/onboarding.css"><script src="/static/js/onboarding.js?v=mesh-account-fleet-v29" defer></script>
+<link rel="stylesheet" href="/static/analytics/analytics-consent.css"><script defer src="/static/analytics/analytics-consent.js"></script>{% include 'theme_assets.html' %}</head>
 <body>
   <div class="app">
     <header class="topbar">
@@ -33,7 +33,7 @@
         <button id="installButton" class="ghost-btn" hidden>Install PWA</button>
         <button id="guidedTrainingButton" class="ghost-btn">Guided Training</button>
         <a href="/mission-control" class="ghost-btn factory-nav">Mission Control</a>
-        <a href="/factory" class="ghost-btn factory-nav">Factory</a>
+        <a href="/factory" class="ghost-btn factory-nav">Factory · Kanban</a>
         <a href="/sync-update" class="ghost-btn how-link">Sync &amp; Update</a>
         <a href="/how-it-works" class="ghost-btn how-link">How it works</a>
         <button class="icon-btn" aria-label="Notifications">◌</button>
@@ -77,6 +77,10 @@
             <button class="primary-btn" id="openFleetButton">Open fleet</button>
             <button class="ghost-btn" id="groupRoomButton">Start group room</button>
             <button class="ghost-btn" id="heartbeatButton">Request heartbeat</button>
+            <div class="relay-control">
+              <button class="ghost-btn" id="accountRelayButton" type="button">Copy account API relay</button>
+              <label class="relay-permanent-option"><input id="accountRelayPermanent" type="checkbox" /> Permanent key (no expiry)</label>
+            </div>
           </div>
 
           <div class="buddy-slot buddy-hero-dock" id="buddySlot" aria-live="polite">
@@ -357,7 +361,7 @@
 
         <label>
           Message
-          <textarea name="text" required placeholder="Ask Rend, Lyra and Mak to review something together…"></textarea>
+          <textarea name="text" required placeholder="Ask the selected agents to review something together…"></textarea>
         </label>
 
         <div class="modal-actions">
@@ -402,7 +406,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="{{ url_for('static', filename='js/availability.js', v=build_id) }}" defer></script>
   <script src="{{ url_for('static', filename='js/runtime-client.js', v=build_id) }}" defer></script>
-<script src="/static/js/avatars.js?v=moxy-teal-20261007" defer></script>  <script src="{{ url_for('static', filename='js/app.js', v='mesh-fleet-v27') }}" defer></script>
+<script src="/static/js/avatars.js?v=moxy-teal-20261007" defer></script>  <script src="{{ url_for('static', filename='js/app.js', v='mesh-relay-permanent-v1') }}" defer></script>
   <script type="module" src="{{ url_for('static', filename='js/signed-import.mjs', v=build_id) }}"></script>
   <script src="{{ url_for('static', filename='js/buddy.js', v=build_id) }}" defer></script>
 

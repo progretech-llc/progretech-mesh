@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/control-center.css') }}">
   <script src="{{ url_for('static', filename='js/runtime-client.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/control-center.js') }}" defer></script>
-<link rel="stylesheet" href="/static/analytics/analytics-consent.css"><script defer src="/static/analytics/analytics-consent.js"></script></head>
+<link rel="stylesheet" href="/static/analytics/analytics-consent.css"><script defer src="/static/analytics/analytics-consent.js"></script>{% include 'theme_assets.html' %}</head>
 <body>
 <div class="app cc-app" id="controlCenter" data-saved-profile='{{ agent.saved_profile|tojson|forceescape }}' data-agent-id="{{ agent.id }}" data-connected="{{ 'true' if agent.connected and agent.verified else 'false' }}">
   <header class="topbar"><a class="brand" href="/"><div class="brand-mark" aria-hidden="true"></div><div class="brand-copy"><strong>ProgreTech Mesh</strong><span>ProgreTech Control Center</span></div></a><a class="ghost-btn" href="/">← Agent fleet</a></header>
@@ -36,8 +36,8 @@
             <label>Voice profile<select name="voice"><option value="am_onyx">am_onyx</option><option value="am_adam">am_adam</option><option value="am_michael">am_michael</option><option value="af_heart">af_heart</option><option value="af_alloy">af_alloy</option><option value="current">Current Piper voice</option></select></label>
             <div id="ccCustomVoice" hidden><label>Your provider ID<input name="customProvider" maxlength="48" pattern="[a-z0-9][a-z0-9_-]{0,47}" placeholder="my-tts"></label><label>Your voice ID<input name="customVoice" maxlength="64" placeholder="agent-voice"></label><p class="cc-muted">Supply details for your stack. Preview is available only when the local provider explicitly supports this TTS provider; credentials remain on the host.</p></div>
             <label>Pitch in semitones<input name="pitch" type="number" min="-6" max="6" step="0.5" value="4" required></label>
-            <button id="ccDefaults" type="button" class="ghost-btn">Use Rend’s voice defaults</button>
-            <p class="cc-muted">Saving adjusts this agent’s preview profile. Continuous speech needs a runtime that consumes per-agent profiles; the legacy Rend voice service uses shared settings.</p>
+            <button id="ccDefaults" type="button" class="ghost-btn">Use voice defaults</button>
+            <p class="cc-muted">Saving adjusts this agent’s preview profile. Continuous speech needs a runtime that consumes per-agent profiles; the legacy voice service uses shared settings.</p>
           </div>
         </div>
         <fieldset class="cc-permissions"><legend>Allow this agent’s control center to…</legend>
@@ -60,17 +60,6 @@
       <form id="ccVision"><label>Vision question<input name="prompt" maxlength="500" value="What is visible?"></label><button type="submit" data-capability="vision.analyze" data-grant="camera" disabled>Capture & analyze once</button></form><pre id="ccHostResult" class="cc-result">No workstation action requested.</pre>
       <h3>Orchestration &amp; runtimes</h3><div class="cc-controls"><button data-action="orchestration.status" data-capability="orchestration.status" data-grant="inventory" disabled>Orchestration</button><button data-action="harness.status" data-capability="harness.status" data-grant="inventory" disabled>OpenHarness</button><button data-action="grid.status" data-capability="grid.status" data-grant="inventory" disabled>Grid</button><button data-action="vllm.status" data-capability="vllm.status" data-grant="inventory" disabled>vLLM readiness</button></div>
       <h3>Shared office chatter</h3><div class="cc-controls"><button data-action="chatter.get" data-capability="chatter.get" data-grant="speaker" disabled>Chatter status</button><button data-action="chatter.test" data-capability="chatter.test" data-grant="speaker" data-confirm="Play an office chatter test on the shared workstation speaker?" disabled>Play chatter test</button></div><form id="ccChatter"><label><input type="checkbox" name="enabled">Enable shared spoken updates</label><label><input type="checkbox" name="quiet" checked>Quiet mode</label><button type="submit" data-capability="chatter.settings" data-grant="speaker" disabled>Save shared chatter settings</button></form>
-    </section>
-    <section class="panel"><div class="cc-section-head"><h2>Use Progretech’s stack</h2><span class="cc-badge">Reference checked September 30, 2026</span></div><p>Clone Rend’s structure using your own paths, identities and credentials. Selecting this stack does not install software or grant permissions.</p>
-      <div class="cc-table-wrap"><table><thead><tr><th>Layer</th><th>Rend’s verified reference</th><th>What you need</th></tr></thead><tbody>
-        <tr><th>Hardware</th><td>AMD Ryzen AI MAX+ 395 / Radeon 8060S; approximately 121 GiB usable RAM.</td><td>A host sized for your models. This is Rend’s hardware, not a measured minimum. A microphone, speaker and visual source are needed for those features.</td></tr>
-        <tr><th>Models</th><td>Rend, Lyra, Mak: qwen3-coder-next:q4_K_M. Progre / Designer: qwen3-coder:30b. Fast: qwen3.5:2b. Architect: qwen2:72b-instruct-q4_K_M. Reviewer: llama3.3:70b-instruct-q4_K_M.</td><td>OpenClaw role bindings and an accessible Ollama provider. Configure your own primary / fallback models; load inventory to verify access.</td></tr>
-        <tr><th>Memory / vision models</th><td>Configured provider entries include nomic-embed-text:latest and moondream:latest.</td><td>Model files and tested runtime integrations; configuration alone does not prove readiness.</td></tr>
-        <tr><th>Audio</th><td>Kokoro, am_onyx, +4 semitones; qualified Piper alternative; Speech Dispatcher fallback. PipeWire / PulseAudio routing.</td><td>Installed TTS provider, working speaker and microphone routing, and a compatible voice service. Experimental Qwen TTS, Chatterbox and VibeVoice are not qualified defaults.</td></tr>
-        <tr><th>Video / images</th><td>Bounded vision observations; image tooling exists. Video generation is not qualified.</td><td>A configured visual source and permission for each observation. Do not assume video generation is ready.</td></tr>
-        <tr><th>Stack & tools</th><td>OpenClaw agent runtime; Ollama inference; Grid routing; OpenHarness CLI workers; Git / gh; local role-scoped MemPalace; Mesh gateway and loopback control provider.</td><td>Separate agent identities and workspaces, owner-approved tools, local credentials and explicit Mesh-to-runtime bindings. vLLM is not a working default.</td></tr>
-      </tbody></table></div>
-      <ol><li>Create separate runtime identities and workspaces for each agent; assign roles and primary models.</li><li>Install and verify your model and media providers. Keep keys and reconnect credentials on the host.</li><li>Link each agent to Mesh and bind its enrolled ID to its runtime in the local provider.</li><li>Load this profile, supply missing details, select workstation status, and grant only the controls you want.</li><li>Save and test a voice preview; verify system and device status before enabling listening or vision.</li></ol>
     </section>
   <a href="/agents/{{ agent.id }}/task-board">Task Board</a> <button data-agent-memory="{{ agent.id }}" data-memory-name="{{ agent.name }}">Memory search</button></main><footer class="footer">ProgreTech Control Center · {{ agent.name }} · Agent-local settings, owner-bound control</footer>
 </div>

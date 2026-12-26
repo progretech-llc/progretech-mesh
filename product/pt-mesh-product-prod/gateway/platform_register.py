@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from gateway.platforms import Platform, runtime_key, harness_environment
 
-SUPPORTED = {'hermes', 'opencode', 'codex', 'openclaw', 'harness'}
+SUPPORTED = {'hermes', 'opencode', 'claude','codex', 'openclaw', 'harness'}
 
 
 def candidate(config, platform, native_id, name=None):

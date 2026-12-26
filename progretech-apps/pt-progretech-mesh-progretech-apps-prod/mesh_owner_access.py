@@ -38,6 +38,6 @@ def fleet_owner_id(user: dict[str, Any] | None) -> str:
     """Resolve ownership without replacing the authenticated actor's identity."""
     user = user or {}
     uid = str(user.get("id") or "").strip()
-    if not uid or user.get("auth_source") != "firebase-email-link":
+    if not uid or user.get("auth_source") not in {"firebase-email-link", "progretech-shared"}:
         return uid
     return owner_uid_bindings().get(uid, uid)

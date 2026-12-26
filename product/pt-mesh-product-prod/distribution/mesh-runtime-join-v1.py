@@ -31,7 +31,7 @@ def load_binding(payload_file, home=None):
     # Never send an existing credential to an origin supplied by an untrusted payload.
     if origin(invitation['mesh']) != origin(config['mesh']) or invitation['gateway'] != config['agent_id']:
         raise ValueError('invitation_does_not_match_existing_gateway')
-    if invitation.get('platform') not in {'hermes','opencode','codex','openclaw','harness'}:
+    if invitation.get('platform') not in {'hermes','opencode','claude','codex','openclaw','harness'}:
         raise ValueError('unsupported_platform')
     for key in ('invitation','token'):
         if not isinstance(invitation.get(key),str) or not invitation[key] or len(invitation[key]) > 128:

@@ -117,6 +117,9 @@ def register_gateway_agents(gateway_id, payload, registry):
         existing = registry.get(aid)
         if existing and existing.get('control_center_gateway') != gateway_id:
             return False
+        from mesh_removal import REMOVED_AGENT_IDS
+        if aid in REMOVED_AGENT_IDS or aid in host.get('removed_agents', []):
+            continue
         accepted[aid] = {**item, 'runtime_id': runtime}
     integration = payload.get('integration')
     if isinstance(integration, dict) and isinstance(integration.get('fingerprint'), str) and re.fullmatch('[a-f0-9]{64}', integration['fingerprint']):
@@ -126,7 +129,7 @@ def register_gateway_agents(gateway_id, payload, registry):
     # A roster is discovery, not enrollment or proof of each role's identity.
     platform = payload.get('platform') or host.get('platform')
     runtime = {'hermes': 'Hermes', 'opencode': 'OpenCode', 'openwebui': 'OpenWebUI',
-               'openai': 'OpenAI-compatible', 'openclaw': 'OpenClaw', 'codex': 'Codex',
+               'openai': 'OpenAI-compatible', 'openclaw': 'OpenClaw', 'codex': 'Codex', 'claude': 'Claude',
                'harness': 'Harness', 'mixed': 'Mixed tools'}.get(platform)
     if runtime:
         host.update(platform=platform, runtime=runtime)
@@ -166,7 +169,7 @@ def register_gateway_agents(gateway_id, payload, registry):
         record['activity'] = {k:activity[k] for k in ('state','observed_at','source','task_id','session') if k in activity and isinstance(activity[k],(str,type(None)))}
         record['transport'] = 'connected'
         item_platform = item.get('platform', platform)
-        item_runtime = {'hermes': 'Hermes', 'opencode': 'OpenCode', 'codex': 'Codex',
+        item_runtime = {'hermes': 'Hermes', 'opencode': 'OpenCode', 'codex': 'Codex', 'claude': 'Claude',
                         'openclaw': 'OpenClaw', 'harness': 'Harness', 'openwebui': 'OpenWebUI',
                         'openai': 'OpenAI-compatible'}.get(item_platform, runtime)
         if item_runtime:
@@ -180,7 +183,7 @@ def register_gateway_agents(gateway_id, payload, registry):
         if record['mesh_runtime'].get('model'): record['model'] = record['mesh_runtime']['model']
     if host_activity is not None:
         prime_platform = host_activity.get('platform', platform)
-        prime_runtime = {'hermes': 'Hermes', 'opencode': 'OpenCode', 'codex': 'Codex', 'openclaw': 'OpenClaw', 'harness': 'Harness'}.get(prime_platform)
+        prime_runtime = {'hermes': 'Hermes', 'opencode': 'OpenCode', 'codex': 'Codex', 'claude': 'Claude', 'openclaw': 'OpenClaw', 'harness': 'Harness'}.get(prime_platform)
         if prime_runtime:
             host.update(platform=prime_platform, runtime=prime_runtime, roster_mode=platform)
         host['office_agent_id'] = host_activity.get('office_agent_id')

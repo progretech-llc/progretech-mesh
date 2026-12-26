@@ -1,5 +1,11 @@
 # ProgreTech Mesh
 
+## Kanban and agent roles
+
+Open Factory, select a connected board, then click an agent to edit its role label and prompt. Describe its responsibilities, what to deliver, and how to brief it. The role is local to that board. Use Make Scrum Master to change who coordinates future work. A card can name agents or roles, specify an assignee, or leave the choice to the coordinator. The current platform connector queues new cards even if the browser closes. Approval, dependencies, schedules and pause still apply. Use Sync & Update for older connectors.
+
+For PyCharm use the account relay URL ending in `/v1`, a Mesh key, and an agent from `GET /v1/models`. Choose Chat Completions. CLI agents can answer text requests with optional tool definitions but cannot execute IDE-side function calls. Streaming returns the completed native answer in SSE format.
+
 ## Find an agent
 
 Above the agent cards, search a displayed name, role, model or runtime and combine it with **Gateway live** or **Not connected**. The count covers visible, non-archived identities and excludes aliases. **Clear filters** restores the full list. Filtering keeps the current monitor, message draft and attachments in place; it does not send a command or change an agent’s state. If status cannot refresh, Mesh labels the last reported roster as unavailable while it reconnects. A disconnected gateway does not establish that native work has stopped.
@@ -16,9 +22,9 @@ The platform update helper first lists changed files without installing them. Th
 
 From the agent fleet choose **Connect a computer**, select the platform, name the host and copy its setup prompt to an authorized agent on that host. The agent must have permission to install Python/Node prerequisites, inspect its own platform configuration and start a supervised connector. Private runtime keys and histories stay on the host. Mesh verifies the gateway identity before enabling execution.
 
-Supported routes are OpenClaw's existing native adapter, Hermes profile CLI, OpenCode primary-agent CLI, Open WebUI's `/api` endpoint and OpenAI-compatible `/v1` endpoints such as Ollama. Other platforms require a compatible API; the selector does not claim native support for arbitrary runtimes. An inference-only endpoint does not acquire filesystem or execution tools from Mesh.
+Supported routes are OpenClaw's existing native adapter, Hermes profile CLI, Codex, Claude Code, OpenHarness, OpenCode primary-agent CLI, Open WebUI's `/api` endpoint and OpenAI-compatible `/v1` endpoints such as Ollama. Other platforms require a compatible API; the selector does not claim native support for arbitrary runtimes. An inference-only endpoint does not acquire filesystem or execution tools from Mesh.
 
-Only one gateway can be active per account. A newly verified connection replaces the old host; the old reconnect credential cannot take the slot back. Prior identities and task history remain retained. The connector's explicitly selected prime agent becomes the initial Scrum Master. Fleet/Factory controls can change the Scrum Master among enabled native agents without changing the gateway identity.
+Each verified gateway has a separate board. Multiple gateways can stay connected. The connector's explicitly selected prime agent becomes the initial Scrum Master. Fleet/Factory controls can change the Scrum Master among enabled native agents without changing the gateway identity.
 
 The platform bootstrap is advertised with a SHA-256 checksum in the signed-in onboarding instructions. It verifies the host bundle, installs an isolated environment and checks discovery before consuming activation. It prints the exact command and working directory for the host's existing supervisor; the authorized setup agent installs and starts that service. No cloud request can choose an executable, endpoint, secret file, workspace or runtime binding. `--exclude` keeps held profiles visible while denying execution.
 
@@ -66,7 +72,7 @@ Instead of moving agents into a centralized runtime, Mesh connects to agents whe
                                │
               ┌────────────────┼────────────────┐
               │                │                │
-            Rend             Agent B          Agent C
+            Agent A             Agent B          Agent C
               │
        existing runtime
               │
@@ -214,14 +220,14 @@ A successfully enrolled agent receives a durable local reconnect credential so s
 Linked agents have their own Control Center entry in the fleet tile, with agent-local
 profiles, role/model discovery, manual setup, voice previews and explicit data permissions.
 Roles sharing one workstation keep separate profiles through their verified host gateway.
-Setup includes Minimum Requirements and Rend’s dated stack reference.
+Setup lists minimum requirements.
 See [the integration guide](docs/PER_AGENT_CONTROL_CENTER.md) for setup and runtime limits.
 
 ## Connect your gateway and use the Factory
 
-An available **OpenClaw gateway is required** to import and run agents in this release. Mesh manages the agents and their work; the gateway host supplies their runtime, tools, files and memory.
+A verified, connected gateway is required to import and run agents in this release. Mesh manages the agents and their work; the gateway host supplies their runtime, tools, files and memory.
 
-1. Sign in to Mesh and enroll your OpenClaw host using **Add signed agent** and the generated setup instructions. Complete the host connection and identity verification.
+1. Sign in to Mesh and enroll your host using the connection prompt and the generated setup instructions. Complete the host connection and identity verification.
 2. Import the gateway's configured agents into your fleet. Each imported agent has its own monitor, conversation and scoped API relay setup for compatible external tools.
 3. Choose a **Scrum Master** from an agent card, or double-click an agent on the Factory canvas. Its yellow pulse identifies the coordinating role.
 4. Create an **Intake** task with a clear brief. The Scrum Master assigns or performs the work on the host, records progress, asks for clarification when needed, and reviews completion evidence.
@@ -229,17 +235,11 @@ An available **OpenClaw gateway is required** to import and run agents in this r
 
 The persistent Factory board supports editing, assignment, comments, dependencies, deletion and card movement. Tasks with active or uncertain execution are protected from destructive changes. See [Factory workflow and limits](docs/FACTORY_OFFICE.md), [agent management](docs/AGENT_MANAGEMENT.md) and [trusted enrollment](docs/TRUSTED_ENROLLMENT_BOOTSTRAP.md).
 
-**Mission Control** at `/mission-control` retains workstation controls. `/factory` uses the pinned Munder Difflin host ledger and OpenClaw native execution; optional CrewAI integration is separate from this default workflow.
-
-## Reference host: Rend
-
-Rend is a reference OpenClaw host used for integration qualification. Mesh connects through its defined adapter and authenticated protocol; it does not take ownership of the underlying agent runtime. Additional runtimes remain future adapter work, not an alternative supported onboarding path in this release.
-
----
+**Mission Control** at `/mission-control` retains workstation controls. `/factory` uses the pinned Munder Difflin host ledger and enrolled native runtimes.
 
 ## Adapter Architecture
 
-OpenClaw is the supported gateway today. The following diagram describes potential future adapters, not currently available runtime imports.
+For currently supported adapters see Connect an existing agent platform above.
 
 ```text
                          Mesh Protocol
@@ -364,7 +364,7 @@ The intended integration boundary is:
                          │
               ┌──────────┼──────────┐
               ▼          ▼          ▼
-            Rend       Agent B    Agent C
+            Agent A       Agent B    Agent C
 ```
 
 Munder Difflin may consume Mesh topology, health, runtime state, metrics, activity, and timeline information for visualization.
@@ -404,7 +404,7 @@ The architecture is expected to evolve as real multi-agent deployments expose re
 
 Mesh is actively being developed and tested. It should **not** currently be treated as production-ready software.
 
-Live acceptance with Rend has already demonstrated several important behaviors, including:
+Previous OpenClaw acceptance has already demonstrated several important behaviors, including:
 
 - hands-off agent enrollment
 - signed local reconnect identity
@@ -487,34 +487,13 @@ For the fully local desktop edition, see [Mesh Offline](docs/MESH_OFFLINE.md). I
 
 Mesh is currently an RC/development project.
 
-A typical development environment uses Python 3.12+.
+For the active Development edition on this workstation, run the Flask PWA with the default Python interpreter from this edition folder:
 
 ```bash
-git clone https://github.com/progretech-llc/progretech-mesh.git
-cd progretech-mesh
-
-python -m venv .venv
+python3 main.py
 ```
 
-Linux/macOS:
-
-```bash
-source .venv/bin/activate
-```
-
-Windows PowerShell:
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-Install the repository requirements:
-
-```bash
-pip install -r requirements.txt
-```
-
-Then start the development server using the configuration appropriate to your environment.
+Open the printed loopback URL. The original repository and packaged Mesh Offline toolchains have separate setup instructions.
 
 > **Important:** Development authentication, local HTTP allowances, test credentials, and RC enrollment behavior must not be interpreted as production security configuration.
 
@@ -614,3 +593,11 @@ Preserve [third-party notices](packaging/THIRD_PARTY_NOTICES.md), including the 
 [Open Mesh](https://mesh.progretech.com) (sign-in required). Explore [CodeSeal](https://codeseal.progretech.com) for signed software provenance and [Atlas](https://atlas.progretech.com) for opportunity and evidence research.
 
 Discover the wider portfolio at [progretech.com](https://progretech.com). These links identify related products; they do not imply a bundled integration or shared license.
+
+## Offline source Settings
+
+Run `python3 main.py` and open the printed loopback URL. `/settings/sources` selects sample, CSV/JSON, HTTPS API, or PostgreSQL roster snapshots for the native fleet view. The local store profile uses private SQLite. Hosted SaaS requires `MESH_DATABASE_URL` and `MESH_TENANT_ID` for tenant-scoped snapshots. Imported profiles need verified gateway enrollment before tasks can run.
+
+## Original office atlases
+
+The Factory office board uses ProgreTech-generated geometric tiles from the central `docs/generate_clean_office_tiles.py` script. The bundled Munder Difflin runtime subset omits its upstream licensed tileset images and media. The visual board remains an offline interface; missions still need a verified native gateway.

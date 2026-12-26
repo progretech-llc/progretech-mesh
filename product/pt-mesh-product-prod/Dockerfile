@@ -24,6 +24,7 @@ USER mesh
 CMD exec gunicorn \
     --bind ":${PORT}" \
     --workers 1 \
+    --keep-alive 0 \
     --threads 80 \
     --timeout 0 \
     --access-logfile - \

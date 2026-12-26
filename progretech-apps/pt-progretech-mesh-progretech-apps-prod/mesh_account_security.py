@@ -51,7 +51,7 @@ class AccountBoundSocket:
                 except Exception:
                     valid = False
                 if not valid:
-                    self.close(reason='account_security_revoked')
+                    self.close(reason=1008, message='account_security_revoked')
                     raise RuntimeError('account security revoked')
         return self.socket.send(payload)
 

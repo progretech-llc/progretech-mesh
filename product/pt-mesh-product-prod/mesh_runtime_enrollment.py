@@ -9,7 +9,7 @@ import time
 from flask import jsonify, request, send_file
 from mesh_agent_management import same_origin
 
-PLATFORMS = {'hermes', 'opencode', 'codex', 'openclaw', 'harness'}
+PLATFORMS = {'hermes', 'opencode', 'claude','codex', 'openclaw', 'harness'}
 
 
 def register_runtime_enrollment(app, require_session, user_id, registry, origin, verify_device):

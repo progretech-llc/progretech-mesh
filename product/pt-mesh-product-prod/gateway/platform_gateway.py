@@ -15,6 +15,7 @@ from urllib.request import urlopen
 import websocket
 
 from gateway.platforms import Platform, runtime_key
+from gateway.native_factory import native_factory_status
 from gateway.platform_release import installed
 from control_center.office import engine, namespace, validate_office, dispatch_native_mission
 from control_center.office_identity import project, synchronize
@@ -25,16 +26,21 @@ class Runtime:
         self.platform, self.bindings = platform, bindings
         self.jobs, self.busy = {}, set()
         self.lock = threading.RLock()
+        self.inference=threading.Lock()
         self.pool = ThreadPoolExecutor(max_workers=4)
 
-    def participant_busy(self, agent):
+    def participant_busy(self, agent, ident=None):
         with self.lock:
-            return self.bindings.get(agent) in self.busy
+            runtime=self.bindings.get(agent)
+            return runtime in self.busy or any(not row.get('done') and self.bindings.get(row.get('agent_id'))==runtime
+                and (ident is None or (row.get('job_id')!=ident and row.get('background')!=ident)) for row in self.jobs.values())
 
     def chat_admission(self, agent):
         row = self.platform.rows.get(self.bindings.get(agent), {})
-        return {'available': bool(row.get('enabled')) and not self.participant_busy(agent),
-                'reason': 'ready' if row.get('enabled') else 'runtime_agent_disabled_or_unavailable'}
+        enabled=bool(row.get('enabled'))
+        busy=self.participant_busy(agent)
+        return {'available': enabled and not busy,
+                'reason': 'runtime_agent_disabled_or_unavailable' if not enabled else 'mesh_agent_busy' if busy else 'ready'}
 
     def complete(self, agent, body):
         runtime = self.bindings.get(agent)
@@ -61,10 +67,20 @@ class Runtime:
                     del self.jobs[key]
             if len(self.jobs) >= 128:
                 raise ValueError('mesh_jobs_full')
-            self.jobs[ident] = {'agent_id': agent, 'job_id': ident, 'done': False, 'state': 'running'}
+            self.jobs[ident] = {'agent_id': agent, 'job_id': ident, 'done': False, 'state': 'running','background':kwargs.get('background')}
         def run():
             try:
-                result = self.complete(agent, {'messages': [{'role': 'user', 'content': text}]})
+                guard=kwargs.get('admission')
+                if guard:guard(ident)
+                if self.jobs[ident].get('cancel_requested'):raise ValueError('mesh_chatter_cancelled')
+                # Factory coordination requires the full bounded mission prompt.
+                # Keep it out of the independent human conversation transcript.
+                if kwargs.get('mission'):
+                    result = self.complete(agent, {'messages': [{'role': 'user', 'content': text}]})
+                elif 'owner_text' in kwargs:
+                    result = self.converse(agent, kwargs['owner_text'])
+                else:
+                    result = self.complete(agent, {'messages': [{'role': 'user', 'content': text}]})
                 reply = result['choices'][0]['message'].get('content')
                 if not isinstance(reply, str):
                     raise ValueError('runtime_returned_no_text')
@@ -77,6 +93,33 @@ class Runtime:
                 self.jobs[ident].update(done=True, **receipt)
         self.pool.submit(run)
         return {'job_id': ident, 'state': 'running'}
+
+    def converse(self, agent, text):
+        history=self.history
+        thread=history.thread(agent)
+        messages=history.messages(agent,thread)+[{'role':'user','content':text}]
+        history.append(agent,thread,'user',text)
+        try:
+            completion=self.complete(agent,{'messages':messages})
+            history.append(agent,thread,'assistant',completion['choices'][0]['message'].get('content',''))
+            return completion
+        except Exception:
+            history.append(agent,thread,'status','Native turn did not complete. Check activity before sending again; no automatic retry was sent.')
+            raise
+
+    def chat_sleeping(self, agent):
+        return not bool(self.platform.rows.get(self.bindings.get(agent),{}).get('enabled'))
+
+    def cancel_background(self, background):
+        # Native work already admitted keeps its own cancellation semantics.
+        # Stop further background turns; never replay an uncertain native call.
+        with self.lock:
+            for row in self.jobs.values():
+                if row.get('background')==background and not row.get('done'):
+                    row['cancel_requested']=True
+
+    def sync_gateway_status(self):
+        return None
 
     def get(self, agent, ident):
         with self.lock:
@@ -100,6 +143,10 @@ class Connector:
         self.runtime = Runtime(self.platform, self.provider.bindings)
         self.lock = threading.RLock()
         self.refresh()
+        from gateway.native_collaboration import NativeConversations
+        self.conversations=NativeConversations(self.provider,self.home,self.runtime,self.gateway)
+        from gateway.native_history import NativeHistory
+        self.runtime.history=NativeHistory(self.home,self.gateway)
 
     def refresh(self):
         if self.config_file:
@@ -121,8 +168,13 @@ class Connector:
         bindings = {r['id']: r['runtime_id'] for r in rows}
         self.provider.bindings.clear()
         self.provider.bindings.update(bindings)
+        self.provider.role_names={row['runtime_id']:row['name'] for row in rows}
+        self.provider.native_collaboration=True
         snapshot = synchronize(self.home, self.prime, self.gateway, rows)
         self.rows = project(snapshot, rows, self.gateway, self.prime)
+        if any(t.get('queued') for t in snapshot.get('tasks', [])):
+            from control_center.office_native import _schedule
+            _schedule(self.home, self.prime, self.gateway, self.provider, self.runtime)
         return snapshot
 
     def roster(self):
@@ -132,11 +184,12 @@ class Connector:
             for row in self.rows:
                 enabled = row.get('enabled', False)
                 native = row.get('native_state')
-                state = 'working' if self.runtime.participant_busy(row['id']) else native if enabled and native in {'working','idle','needs-input','starting','installing'} else 'unknown' if enabled else 'paused'
+                state = 'working' if self.runtime.participant_busy(row['id']) else native if enabled and native in {'working','idle','needs-input','starting','installing'} else 'idle' if enabled and not native else 'unknown' if enabled else 'paused'
                 rows.append({**row, 'state': state,
                     'activity': {'state': state, 'source': 'mesh-owned-jobs'},
                     'mesh_runtime': {'model': row.get('model', ''), 'sleeping': not enabled,
-                        'controls_available': False, 'scope': 'Mesh-owned jobs; external sessions unobserved'}})
+                        'controls_available': False, 'chat_available':enabled and not self.runtime.participant_busy(row['id']),
+                        'scheduler':'native','scope': 'Mesh-owned jobs; external sessions unobserved'}})
             return {'agents': rows,
                     'host': next(r for r in rows if r['id'] == self.gateway), 'platform': self.platform.kind,
                     'integration': {'fingerprint': installed(Path(__file__).resolve().parents[1])}}
@@ -152,19 +205,49 @@ class Connector:
         if action == 'models.list':
             return {'models': [{'name': row['model']}]}
         if action in {'host.system', 'host.overview', 'orchestration.status'}:
-            return {'platform': row.get('platform', self.platform.kind), 'roster_mode': self.platform.kind, 'agents': list(self.platform.rows.values()), 'gateway': self.gateway}
+            return {'platform': row.get('platform', self.platform.kind), 'roster_mode': self.platform.kind, 'agents': list(self.platform.rows.values()), 'gateway': self.gateway,
+                    'native_factory': native_factory_status(self.platform, self.provider.bindings[agent])}
         if action == 'skills.list':
             return {'external_dirs': row.get('skills', []), 'managed_by': row.get('platform', self.platform.kind)}
+        if action == 'context.read':
+            return {'text':'','author':None,'updated_at':None,'scope':'Native agent memory stays in its own harness; no shared context is configured.'}
+        if action == 'runtime.snapshot':
+            if args.get('kind') not in {'task','terminal'}:raise ValueError('invalid_snapshot_kind')
+            native=native_factory_status(self.platform,self.provider.bindings[agent])
+            lines=['Scope: Mesh-owned jobs and read-only native factory status; external terminal output is not attached.',
+                   'Runtime: '+self.provider.bindings[agent],
+                   'Native work: '+('busy' if self.runtime.participant_busy(agent) else 'no Mesh request in progress')]+[
+                   str(t.get('id',''))+' · '+str(t.get('status','unknown'))+' · '+str(t.get('title',''))
+                   for t in native.get('kanban',{}).get('tasks',[])[:20]]
+            return {'lines':lines,'native_factory':native,'scope':'observed-native-metadata'}
         if action == 'runtime.status':
             return {'sleeping': not row['enabled'], 'model': row['model'], 'controls_available': False,
+                    'chat_available':bool(row['enabled']) and not self.runtime.participant_busy(agent), 'scheduler':'native',
                     'busy': self.runtime.participant_busy(agent)}
+        if action == 'communication.get':
+            runtime=self.provider.bindings[agent]
+            return {'conversation':self.runtime.history.history(agent),'settings':{'role':runtime,'model':'default','enabled':bool(row.get('enabled'))},
+                    'roles':[runtime],'models':['default'],'runtime_id':runtime}
+        if action == 'communication.new':
+            if self.runtime.participant_busy(agent):raise ValueError('mesh_agent_busy')
+            return self.runtime.history.new(agent)
+        if action == 'communication.save':
+            if args.get('role')!=self.provider.bindings[agent] or args.get('model')!='default':
+                raise ValueError('communication_selection_unavailable')
+            return {'saved':True,'scope':'native-runtime','settings':{'role':args['role'],'model':'default','enabled':bool(row.get('enabled'))}}
         if action == 'communication.start':
-            return self.runtime.chat(agent, args['text'])
+            return self.runtime.chat(agent, args['text'],owner_text=args['text'])
         if action == 'communication.chat':
-            completion = self.runtime.complete(agent, {'messages': [{'role': 'user', 'content': args['text']}]})
+            completion = self.runtime.converse(agent,args['text'])
             return {'reply': completion['choices'][0]['message']['content']}
         if action == 'communication.job':
             return self.runtime.get(agent, args['job_id'])
+        if action.startswith('handoff.') or action.startswith('chatter.'):
+            if action not in {'handoff.list','chatter.configure','chatter.history','chatter.pair','chatter.group','chatter.topic','chatter.encounter'}:
+                raise ValueError('capability_unavailable')
+            result=self.conversations.dispatch(self.gateway,action,args)
+            if action=='chatter.configure' and args.get('enabled'):self.conversations.start()
+            return result
         if action == 'factory.office':
             validate_office(args)
             with self.lock:
@@ -178,9 +261,18 @@ class Connector:
                         raise ValueError('enabled_runtime_agent_required')
                 if args['operation'] == 'run':
                     return dispatch_native_mission(self.home, self.prime, args['args']['id'], self.gateway, self.provider, self.runtime)
-                result = engine(self.home, namespace(self.prime, self.gateway), args['operation'], args['args'])
-                result['snapshot'].update(nativeRuntimeBound=True, nativeRuntimeReady=True,
-                    runtimeReady=True, runtimeMode=self.platform.kind, nativeAdmissionReason='ready')
+                body = dict(args['args'])
+                result = engine(self.home, namespace(self.prime, self.gateway), args['operation'], body)
+                result['snapshot']['autoQueueSupported'] = True
+                if (body.get('autoQueue') or args['operation']=='task.schedule') and any(t.get('queued') for t in result['snapshot']['tasks']):
+                    from control_center.office_native import _schedule
+                    _schedule(self.home, self.prime, self.gateway, self.provider, self.runtime)
+                snapshot=result['snapshot']
+                director=next((a for a in snapshot.get('agents', []) if a.get('isDirector')), {})
+                binding=next((aid for aid,rid in self.provider.bindings.items() if rid==director.get('runtime_id')), None)
+                admission=self.runtime.chat_admission(binding)
+                snapshot.update(nativeRuntimeBound=bool(binding), nativeRuntimeReady=admission['available'],
+                    runtimeReady=admission['available'], runtimeMode=self.platform.kind, nativeAdmissionReason=admission['reason'])
                 return result
         raise ValueError('capability_unavailable')
 
@@ -198,6 +290,7 @@ class Connector:
                         for r in self.rows if r.get('runtime_id')],
                         'capabilities': ['host.system', 'host.overview', 'models.list', 'skills.list', 'orchestration.status'],
                         'providers': {self.platform.kind: {'available': True}},
+                        'native_factory': native_factory_status(self.platform, self.prime),
                         'timestamp': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
                 else:
                     result = self.control(self.gateway, action, payload.get('args', {}))
@@ -227,21 +320,21 @@ class Connector:
                 body = {'ok': False, 'error': str(exc) if isinstance(exc, ValueError) else 'runtime_execution_failed'}
             return {'type': 'ide_chat_response', 'request_id': ident, 'payload': body}
         if kind == 'message_request':
+            target = payload.get('target_agent_id') or payload.get('agent_id') or self.gateway
             try:
-                target = payload.get('target_agent_id') or payload.get('agent_id') or self.gateway
                 text = payload['text']
                 if text.startswith('/agent '):
                     _, runtime, text = text.split(' ', 2)
                     target = next((aid for aid, rid in self.provider.bindings.items() if rid == runtime), None)
                     if not target:
                         raise ValueError('runtime_binding_required')
-                result = self.runtime.complete(target, {'messages': [{'role': 'user', 'content': text}]})
+                result = self.runtime.converse(target,text)
                 text, error = result['choices'][0]['message']['content'], None
             except Exception:
                 logging.exception('Agent message failed')
                 text, error = 'The runtime could not complete this request. Check its configuration.', 'runtime_execution_failed'
             return {'type': 'message_response', 'message': text,
-                    'payload': {'request_id': ident, 'room': payload.get('room', 'direct'), 'runtime_error': error}}
+                    'payload': {'request_id': ident, 'target_agent_id': target, 'room': payload.get('room', 'direct'), 'runtime_error': error}}
 
     def run(self):
         origin = self.config['mesh'].rstrip('/')
@@ -276,7 +369,7 @@ class Connector:
                                 break
                         if time.monotonic() >= next_roster:
                             send({'type': 'control_center_roster', 'payload': self.roster()})
-                            send({'type': 'heartbeat', 'payload': {'state': 'online', 'runtime': {'hermes': 'Hermes', 'opencode': 'OpenCode', 'openwebui': 'OpenWebUI', 'openai': 'OpenAI-compatible', 'codex': 'Codex', 'openclaw': 'OpenClaw', 'harness': 'Harness', 'mixed': 'Mixed native tools'}[self.platform.kind],
+                            send({'type': 'heartbeat', 'payload': {'state': 'online', 'runtime': {'hermes': 'Hermes', 'opencode': 'OpenCode', 'openwebui': 'OpenWebUI', 'openai': 'OpenAI-compatible', 'codex': 'Codex', 'claude': 'Claude', 'openclaw': 'OpenClaw', 'harness': 'Harness', 'mixed': 'Mixed native tools'}[self.platform.kind],
                                 'task': 'Gateway connected', 'phase': 'Native platform ready'}})
                             next_roster = time.monotonic() + 10
                         try:
@@ -313,11 +406,21 @@ def main():
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
-    connector = Connector(json.loads(args.config.read_text()), config_file=args.config)
+    config = json.loads(args.config.read_text())
     if args.check:
-        print(json.dumps(connector.roster()))
-    else:
-        connector.run()
+        # Qualification must never resume queued work or reset chat consent.
+        from gateway.native_collaboration import NativeConversations
+        from gateway.native_history import NativeHistory
+        if not __import__('re').fullmatch(r'[A-Za-z0-9_-]{1,48}', str(config.get('agent_id', ''))):
+            raise ValueError('invalid_gateway_id')
+        platform = Platform(config)
+        rows = platform.discover()
+        prime = runtime_key(config['prime'])
+        if not platform.rows.get(prime, {}).get('enabled'):
+            raise ValueError('enabled_prime_agent_required')
+        print(json.dumps({'ok': True, 'platform': platform.kind, 'agents': rows}))
+        return
+    Connector(config, config_file=args.config).run()
 
 
 if __name__ == '__main__':

@@ -10,7 +10,7 @@ def digest(files):
 
 def installed(root):
     root = Path(root)
-    paths = [*root.joinpath('control_center').glob('*.py'), *root.joinpath('gateway').glob('platform*.py'),
+    paths = [*root.joinpath('control_center').glob('*.py'), *root.joinpath('gateway').glob('platform*.py'), *root.joinpath('gateway').glob('native*.py'),
              root/'office/engine.mjs', root/'offline/__init__.py', root/'offline/registry.py', root/'requirements.txt']
     try:
         return digest({p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths})

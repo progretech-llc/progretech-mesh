@@ -69,6 +69,8 @@
   let fleetLoaded = false;
   let fleetStatusUnavailable = false;
   let selectedAgentId = null;
+  let requestedAgentId = new URLSearchParams(window.location.search).get("agent");
+  let requestedGroup = new URLSearchParams(window.location.search).get("group") === "1";
   const roleConversations = new Map();
   let monitorSocket = null;
   let monitorReconnectTimer = null;
@@ -864,13 +866,16 @@
   }
 
   function rerenderFilteredEvents() {
+    const previousTop = eventList.scrollTop;
+    const followLatest = terminalAtBottom();
     eventList.innerHTML = "";
     const items = liveEvents.filter(eventMatchesFilters);
     if (!items.length) {
       eventList.innerHTML = '<div class="empty-stream">No events match the current filters.</div>';
       return;
     }
-    items.slice(-30).forEach((message) => appendLiveEvent(message, false));
+    items.slice(-30).forEach((message) => appendLiveEvent(message, false, false));
+    eventList.scrollTop = followLatest ? eventList.scrollHeight : previousTop;
   }
 
   async function requestSafeAction(actionType) {
@@ -983,11 +988,11 @@
       .replaceAll('"',"&quot;").replaceAll("'","&#039;");
   }
 
-  function showToast(message) {
+  function showToast(message, duration = 2800) {
     toast.textContent = message;
     toast.classList.add("show");
     clearTimeout(showToast.timer);
-    showToast.timer = setTimeout(() => toast.classList.remove("show"), 2800);
+    showToast.timer = setTimeout(() => toast.classList.remove("show"), duration);
   }
 
   function trustLabel(state) {
@@ -1043,7 +1048,7 @@
       : "No agents to show yet. Connect your computer or import agents using the controls above.";
     agentGrid.innerHTML = visible.map(agent => `
       <article tabindex="0" data-agent-card="${escapeHtml(agent.id)}" class="agent-card ${agent.is_orchestrator?'scrum-master':''} ${selectedAgentId===agent.id?'active':''}">
-        <div class="agent-top"><div class="agent-id">${MeshAvatar.source(agent)?`<img class="avatar" src="${MeshAvatar.source(agent)}" alt="">`:`<div class="avatar rend"></div>`}<div class="agent-name"><strong>${escapeHtml(agent.name)}</strong><span>${escapeHtml(agent.is_orchestrator?'Scrum Master':agent.role)}</span></div></div><span class="agent-state ${MeshRuntime.indicator(agent).state}" title="${escapeHtml(MeshRuntime.indicator(agent).detail)}" aria-label="${escapeHtml(MeshRuntime.indicator(agent).label)}"></span></div>
+        <div class="agent-top"><div class="agent-id">${MeshAvatar.source(agent)?`<img class="avatar" src="${MeshAvatar.source(agent)}" alt="">`:`<div class="avatar"></div>`}<div class="agent-name"><strong>${escapeHtml(agent.name)}</strong><span>${escapeHtml(agent.is_orchestrator?'Scrum Master':agent.role)}</span></div></div><span class="agent-state ${MeshRuntime.indicator(agent).state}" title="${escapeHtml(MeshRuntime.indicator(agent).detail)}" aria-label="${escapeHtml(MeshRuntime.indicator(agent).label)}"></span></div>
         <div class="task"><label>Live activity</label><strong>${escapeHtml(MeshRuntime.indicator(agent).label)}</strong><span class="agent-current-work">${escapeHtml(MeshRuntime.workLabel(agent))}</span></div>
         <div class="agent-meta"><div class="meta-box"><span>Model</span><strong>${escapeHtml(agent.model||'Unknown')}</strong></div><div class="meta-box"><span>Runtime</span><strong>${escapeHtml(agent.runtime||'OpenClaw')}</strong></div></div>
         <div class="agent-identity-row"><span class="trust-badge ${escapeHtml(agent.trust_state)}">${agent.local_host_binding?'Local host verified':agent.control_center_gateway&&!agent.gateway_enrollment?'Verified gateway':trustLabel(agent.trust_state)}</span><span class="transport-pill ${escapeHtml(agent.transport)}">${agent.transport==='connected'?'Gateway live':'Offline'}</span><button class="identity-link" data-identity="${escapeHtml(agent.id)}">Identity</button></div>
@@ -1055,20 +1060,20 @@
           ${MeshRuntime.canStartConversation(agent)?`<button data-new-conversation="${escapeHtml(agent.id)}">New chat</button>`:''}
           <button data-agent-memory="${escapeHtml(agent.id)}" data-memory-name="${escapeHtml(agent.name)}">Memory search</button>
           ${agent.control_center_available?`<a href="/agents/${encodeURIComponent(agent.id)}/control-center">Control Center</a>`:''}
-          ${agent.owner_bound?`<button data-ide-access="${escapeHtml(agent.id)}">Copy API relay setup</button>`:''}
-          <a href="/agents/${encodeURIComponent(agent.id)}/task-board">Specklet board</a><label><input type="checkbox" data-agent-specklet="${escapeHtml(agent.id)}" ${agent.mesh_runtime?.specklet_enabled?'checked':''}>Use Specklet</label>
-          ${agent.office_agent_id?`<button data-office-remove="${escapeHtml(agent.id)}" ${agent.is_orchestrator?'disabled':''}>Remove from office</button>`:''}
+          ${agent.owner_bound?`<button data-ide-access="${escapeHtml(agent.id)}">Copy account API relay</button><label class="relay-permanent-option"><input type="checkbox" data-ide-permanent="${escapeHtml(agent.id)}"> Permanent key (no expiry)</label>`:''}
+          <a href="/agents/${encodeURIComponent(agent.id)}/task-board">Specklet board</a><a href="/factory">Kanban &amp; roles</a><label><input type="checkbox" data-agent-specklet="${escapeHtml(agent.id)}" ${agent.mesh_runtime?.specklet_enabled?'checked':''}>Use Specklet</label>
+          ${agent.owner_bound?`<button data-office-remove="${escapeHtml(agent.id)}">Remove from office</button>`:''}
           ${MeshRuntime.indicator(agent).state==='error'?`<button data-recover="${escapeHtml(agent.id)}">Try to resolve</button>`:''}
         </div></details>
       </article>`).join('');
     for(const button of agentGrid.querySelectorAll('[data-orchestrator],[data-office-remove]'))button.onclick=async e=>{
       e.stopPropagation();const id=button.dataset.orchestrator || button.dataset.officeRemove,agent=fleet.find(a=>a.id===id);button.disabled=true;
-      try{const r=await fetch('/api/agents/'+encodeURIComponent(id)+'/office',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:button.dataset.orchestrator?'orchestrator.set':'archive',args:{id:agent.office_agent_id}})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Office action failed');const status=await fetch('/api/status');const data=await status.json();fleet=data.agents||[];renderFleet();}catch(error){button.disabled=false;alert(error.message);}
+      try{const removal=!!button.dataset.officeRemove;const r=await fetch('/api/agents/'+encodeURIComponent(id)+(removal?'/management':'/office'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(removal?{action:'enrollment.remove',args:{}}:{operation:'orchestrator.set',args:{id:agent.office_agent_id}})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Office action failed');const status=await fetch('/api/status');const data=await status.json();fleet=data.agents||[];renderFleet();}catch(error){button.disabled=false;alert(error.message);}
     };
     agentGrid.querySelector('[data-onboarding]')?.addEventListener('click', () => window.MeshOnboarding.open());
 
     document.querySelectorAll("[data-claim-owner]").forEach((b) => b.addEventListener("click", () => claimLegacyAgentOwnership(b.dataset.claimOwner)));
-    document.querySelectorAll("[data-ide-access]").forEach((b) => b.addEventListener("click", () => copyIdeRelaySetup(b.dataset.ideAccess)));
+    document.querySelectorAll("[data-ide-access]").forEach((b) => b.addEventListener("click", () => { void copyIdeRelaySetup(b.dataset.ideAccess, b.parentElement.querySelector("[data-ide-permanent]")?.checked === true).catch(() => showToast("API relay setup is unavailable. Try again.")); }));
     document.querySelectorAll("[data-pair]").forEach((b) => b.addEventListener("click", () => pairGateway(b.dataset.pair)));
     document.querySelectorAll("[data-monitor]").forEach((b) => b.addEventListener("click", () => monitorAgent(b.dataset.monitor)));
     document.querySelectorAll("[data-message]").forEach((b) => b.addEventListener("click", () => {
@@ -1099,21 +1104,26 @@
     renderNotificationControls();
   }
 
-  async function copyIdeRelaySetup(agentId) {
-    const response = await fetch(`/api/agents/${encodeURIComponent(agentId)}/ide/token`, {
+  document.getElementById("accountRelayButton")?.addEventListener("click", () => {
+    void copyIdeRelaySetup(undefined, document.getElementById("accountRelayPermanent")?.checked === true).catch(() => showToast("API relay setup is unavailable. Try again."));
+  });
+
+  async function copyIdeRelaySetup(agentId, permanent = false) {
+    const response = await fetch(agentId ? `/api/agents/${encodeURIComponent(agentId)}/ide/token` : "/api/account/ide/token", {
       method:"POST",
       headers:{"Accept":"application/json","Content-Type":"application/json"},
-      body:"{}"
+      body:JSON.stringify({permanent})
     });
     const data = await response.json();
     if (!response.ok) {
       showToast(data.error === "gateway_roster_unavailable"
-        ? "Connect this gateway and refresh its agent list before copying API setup."
+        ? "Enroll an agent in your account before copying API setup."
         : `IDE relay setup failed: ${data.error || response.status}`);
       return;
     }
     const setup = [
-      "ProgreTech Mesh IDE Relay",
+      "ProgreTech Mesh Account API Relay",
+      "Scope: all enrolled agents in your Mesh account",
       "API format: OpenAI Chat Completions (not Anthropic Messages)",
       `Base URL: ${data.base_url}`,
       `Model discovery: GET ${data.base_url}/models with this API key`,
@@ -1121,14 +1131,14 @@
       `Recommended model: ${data.recommended_model}`,
       `Models: ${(data.models || []).join(", ")}`,
       data.tool_calling === false ? 'Client-side tool calling: disable it for this CLI agent. The agent retains its native tools and permissions.' : 'Tool calling: forwarded to the selected upstream runtime.',
-      `Expires: ${new Date(Number(data.expires_at || 0) * 1000).toLocaleString()}`,
+      `Expires: ${data.permanent ? "Never (until account access is revoked)" : new Date(Number(data.expires_at) * 1000).toLocaleString()}`,
     ].join("\n");
     const copied = await copyTextCompatible(setup);
     if (copied) {
-      showToast("API setup copied. Use the recommended model in an OpenAI-compatible client.");
+      showToast("API relay setup instructions copied to your clipboard. Paste them into Notepad or another text editor to find your Mesh URL and API key, then copy those values into your app.", 10000);
       return;
     }
-    window.prompt("Clipboard access is unavailable. Copy this IDE relay setup manually:", setup);
+    window.prompt("Clipboard access is unavailable. Copy these setup instructions into Notepad or another text editor to find your Mesh URL and API key:", setup);
   }
 
   async function claimLegacyAgentOwnership(agentId) {
@@ -1174,6 +1184,15 @@
 
       renderFleet();
       window.ProgreBuddy?.refreshFleet?.();
+      if (requestedGroup) { requestedGroup = false; openGroupRoom(); }
+      if (requestedAgentId) {
+        const requested = requestedAgentId;
+        requestedAgentId = null;
+        if (fleet.some(agent => agent.id === requested)) {
+          monitorAgent(requested);
+          if (window.innerWidth <= 760) setMobileView("stream");
+        } else showToast("This agent is no longer enrolled in your account.");
+      }
 
       if (selectedAgentId) {
         const current = fleet.find((a) => a.id === selectedAgentId);
@@ -1720,7 +1739,12 @@
     item.appendChild(card);
   }
 
-  function appendLiveEvent(message, track = true) {
+  function terminalAtBottom() {
+    return eventList.scrollHeight - eventList.clientHeight - eventList.scrollTop <= 32;
+  }
+
+  function appendLiveEvent(message, track = true, follow = true) {
+    const followLatest = follow && terminalAtBottom();
     if (track) {
       liveEvents.push(message);
       if (liveEvents.length > 160) liveEvents = liveEvents.slice(-160);
@@ -1755,8 +1779,12 @@
     eventList.appendChild(item);
     if (type === "message_response" && track) speakAgentReply(message.message || "");
 
-    while (eventList.children.length > 80) eventList.firstElementChild.remove();
-    eventList.lastElementChild?.scrollIntoView({block:"nearest"});
+    while (eventList.children.length > 80) {
+      const before=eventList.scrollHeight;
+      eventList.firstElementChild.remove();
+      if(!followLatest)eventList.scrollTop-=before-eventList.scrollHeight;
+    }
+    if (followLatest) eventList.scrollTop = eventList.scrollHeight;
   }
 
   let roleMonitorPending=false;
@@ -1812,7 +1840,7 @@
   }
 
   function openGroupRoom() {
-    const connected = fleet.filter((a) => a.transport === "connected" && !a.control_center_gateway);
+    const connected = fleet.filter((a) => a.transport === "connected" && !a.office_archived && !a.identity_alias);
     groupAgentChoices.innerHTML = connected.length ? connected.map((a) => `
       <div class="group-choice">
         <label>

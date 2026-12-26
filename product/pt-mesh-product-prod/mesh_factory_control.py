@@ -128,9 +128,14 @@ def register_factory_routes(app, require_session, user_id, registry, gateways, s
     @app.get('/factory')
     @require_session
     def office_page():
-        agents = [{'id': key, 'name': value.get('name', key), 'connected': key in gateways,
-                   'verified': value.get('trust_state') == 'verified'} for key, value in registry.items()
-                  if str(value.get('owner_id') or '').strip() == user_id() and not value.get('control_center_gateway') and not value.get('gateway_superseded')]
+        agents = [{'id': key, 'name': value.get('name', key),
+                   'connected': (value.get('control_center_gateway') or key) in gateways,
+                   'verified': value.get('trust_state') == 'verified'}
+                  for key, value in list(registry.items())
+                  if str(value.get('owner_id') or '').strip() == user_id()
+                  and not any(value.get(flag) for flag in ('office_worker', 'office_archived',
+                            'gateway_superseded', 'gateway_activation_pending'))]
+        agents.sort(key=lambda row: (row['name'].casefold(), row['id']))
         return render_template('office.html', hosts=agents)
 
     @app.get('/api/agents/<agent_id>/factory')
@@ -140,6 +145,27 @@ def register_factory_routes(app, require_session, user_id, registry, gateways, s
         if failure:
             return jsonify(failure[0]), failure[1]
         result, status = factory_relay.dispatch(agent_id, 'factory.status', {}, send)
+        if result.get('ok') and isinstance(result.get('result'), dict):
+            payload = dict(result['result'])
+            enrolled = [(key, row) for key, row in list(registry.items())
+                        if row.get('owner_id') == user_id()
+                        and (row.get('control_center_gateway') or key) == agent_id
+                        and not any(row.get(flag) for flag in ('office_worker', 'office_archived',
+                                    'gateway_superseded', 'gateway_activation_pending'))]
+            agents = []
+            for native in payload.get('agents', []):
+                runtime = native.get('runtime_id') or native.get('id')
+                member = next(((key, row) for key, row in enrolled
+                               if row.get('runtime_id') == runtime), None)
+                if member:
+                    key, row = member
+                    agents.append({**native, 'id': key, 'mesh_agent_id': key,
+                                   'runtime_id': runtime, 'name': row.get('name') or native.get('name') or key,
+                                   'role': row.get('role') or native.get('role'),
+                                   'gateway_id': agent_id})
+            payload['agents'] = agents
+            payload['gateway_id'] = agent_id
+            result = {**result, 'result': payload}
         return jsonify(result), status
 
     @app.post('/api/agents/<agent_id>/factory/control')

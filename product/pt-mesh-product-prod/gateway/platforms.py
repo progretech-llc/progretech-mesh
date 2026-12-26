@@ -37,7 +37,7 @@ class Platform:
         self.config = config
         self.home = Path(home or Path.home())
         self.kind = config['platform']
-        if self.kind not in {'hermes', 'opencode', 'openwebui', 'openai', 'codex', 'openclaw', 'harness', 'mixed'}:
+        if self.kind not in {'hermes', 'opencode', 'openwebui', 'openai', 'claude', 'codex', 'openclaw', 'harness', 'mixed'}:
             raise ValueError('unsupported_platform')
         self.workspace = Path(config['workspace']).expanduser().resolve(strict=True)
         if not self.workspace.is_dir():
@@ -138,6 +138,17 @@ class Platform:
                              'model': session.get('agent', ''), 'memory_provider': 'native session',
                              'rag_available': None, 'native_state': session.get('state', 'unknown'),
                              'folder': session.get('folder', ''), 'enabled': permitted and session.get('state') not in {'stopped','gone','closed','failed'}})
+        elif self.kind == 'claude':
+            if not shutil.which('claude') and not (self.home/'.local/bin/claude').is_file():
+                raise ValueError('runtime_executable_required')
+            rows.append(dict(runtime_id='default', native_id='default', name='Claude', role='Claude Code',
+                             model='', memory_provider='native', rag_available=None))
+        elif self.kind == 'hermes' and self.config.get('ssh_host'):
+            # Only local operator configuration can select an SSH alias.
+            if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}', self.config['ssh_host']):
+                raise ValueError('invalid_ssh_host')
+            rows.append(dict(runtime_id='default', native_id='default', name=self.config['ssh_host'],
+                             role='Hermes agent', model='', memory_provider='native', rag_available=None))
         elif self.kind == 'hermes':
             root = Path(self.config.get('runtime_home', self.home / '.hermes')).expanduser()
             paths = [('default', root), *((p.name, p) for p in sorted((root / 'profiles').glob('*')) if p.is_dir())]
@@ -213,10 +224,18 @@ class Platform:
                 raise ValueError('runtime_completion_unavailable')
             return result
         # CLI agents cannot faithfully implement an upstream tool-call protocol.
-        if body.get('tools') or any(m.get('role') in {'tool', 'function'} or not isinstance(m.get('content'), str)
-                                    for m in body.get('messages', [])):
-            raise ValueError('cli_relay_requires_text_messages_without_tools')
-        text = '\n\n'.join(m['role'].upper() + ':\n' + m.get('content', '') for m in body['messages'])
+        if body.get('tool_choice') not in (None, 'auto', 'none'):
+            raise ValueError('cli_relay_cannot_force_client_tools')
+        parts = []
+        for message in body['messages']:
+            content = message.get('content')
+            if isinstance(content, list) and all(isinstance(p, dict) and p.get('type') == 'text'
+                                                  and isinstance(p.get('text'), str) for p in content):
+                content = '\n'.join(p['text'] for p in content)
+            if not isinstance(content, str) or message.get('tool_calls'):
+                raise ValueError('cli_relay_requires_text_messages_without_tools')
+            parts.append(message['role'].upper() + ':\n' + content)
+        text = '\n\n'.join(parts)
         exe = shutil.which(self.kind) or shutil.which(self.kind, path=str(self.home / '.local/bin'))
         if not exe:
             raise ValueError('runtime_executable_required')
@@ -224,6 +243,18 @@ class Platform:
             return self._harness_complete(row, text, exe)
         if self.kind == 'hermes':
             args = [exe, '--profile', runtime, 'chat', '--query-file', '-', '--quiet']
+            if self.config.get('ssh_host'):
+                command = 'hermes chat --query-file - --quiet'
+                for key in ('provider', 'model'):
+                    if key in self.config:
+                        value = self.config[key]
+                        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./:-]{0,127}', value):
+                            raise ValueError('invalid_hermes_route')
+                        command += ' --' + key + ' ' + value
+                args = ['ssh','-T','-o','BatchMode=yes','-o','ConnectTimeout=10',self.config['ssh_host'],
+                        command]
+        elif self.kind == 'claude':
+            args = [exe, '-p', '--output-format', 'json', '--no-session-persistence']
         elif self.kind == 'codex':
             args = [exe, 'exec', '--json', '--cd', str(self.workspace)]
             if row['native_id'] != 'default':
@@ -241,10 +272,20 @@ class Platform:
         if result.returncode:
             raise ValueError('runtime_execution_failed_check_local_logs')
         reply = result.stdout.strip()
+        if self.kind == 'claude':
+            outcome = json.loads(reply)
+            if outcome.get('is_error'):
+                raise ValueError('claude_execution_failed')
+            reply = outcome.get('result', '')
         if self.kind == 'codex':
             events = [json.loads(line) for line in reply.splitlines() if line.startswith('{')]
-            reply = '\n'.join(e.get('item', {}).get('text', '') for e in events
-                              if e.get('type') == 'item.completed' and e.get('item', {}).get('type') == 'agent_message')
+            answers = [e.get('item', {}).get('text', '') for e in events
+                       if e.get('type') == 'item.completed' and e.get('item', {}).get('type') == 'agent_message'
+                       and isinstance(e.get('item', {}).get('text'), str) and e['item']['text'].strip()]
+            # Codex emits progress commentary as separate agent_message items.
+            # The final item is the answer; mixing commentary into it corrupts
+            # structured Factory decisions and OpenAI-compatible completions.
+            reply = answers[-1] if answers else ''
         if self.kind == 'opencode':
             events = [json.loads(line) for line in reply.splitlines() if line.startswith('{')]
             if any(e.get('type') == 'error' for e in events):

@@ -8,7 +8,8 @@
   const motion=new MeshFloorMotion(), reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
   let draggingAgent=null,lastFrame=0,lastPaint=0,lastEncounter=0,encounterPending=false;
   let floorEdges=[],floorObjects={},encounterCooldown={};
-  const host=()=>$('officeHost').value;
+  const selection=()=>$('officeHost').value;
+  const host=()=>{const selected=fleet.find(a=>a.id===selection());return selected?.control_center_gateway || selection();};
   const say=text=>{$('officeStatus').textContent=text;};
   const scrum=a=>Boolean(a.isScrumMaster || a.isDirector);
   const stage=t=>t.stage || ({todo:'intake',doing:'working',blocked:'blocked',done:'done'}[t.status] || 'intake');
@@ -16,7 +17,8 @@
   const chatterTab=new MeshChatterTab(MeshRuntime,()=>loadShared());
   async function api(operation,args={}) {
     const gateway=host(),requestEpoch=epoch;
-    if(!gateway)throw Error('Connect an OpenClaw gateway from the agent fleet first.');
+    if(!gateway)throw Error('Enroll an agent from the agent fleet first.');
+    if(snapshot?.autoQueueSupported && ['task.create','task.approve'].includes(operation))args={...args,autoQueue:true};
     const response=await fetch(`/api/agents/${encodeURIComponent(gateway)}/office`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,args})});
     const data=await response.json();
     if(requestEpoch!==epoch)throw Error('Gateway changed; refresh before continuing.');
@@ -59,7 +61,7 @@
     });
     old.forEach(node=>node.remove());
     container.querySelectorAll('[data-agent]').forEach(node=>{
-      node.onclick=()=>{if(node.dataset.dragged==='true'){node.dataset.dragged='false';return;}selected=node.dataset.agent;};
+      node.onclick=()=>{if(node.dataset.dragged==='true'){node.dataset.dragged='false';return;}openAgent(node.dataset.agent);};
       node.ondblclick=()=>makeScrum(node.dataset.agent);
       node.onkeydown=e=>{if(e.key==='Enter' || e.key===' '){e.preventDefault();openAgent(node.dataset.agent);}};
       node.oncontextmenu=e=>{e.preventDefault();openAgent(node.dataset.agent);};
@@ -103,7 +105,7 @@
   }
   function conversationAgents(c){
     const bindings=c.idea_id?[c.a]:[c.a,c.b,c.c].filter(Boolean);
-    const aliases={rend:'main',lyra:'researcher',mak:'coder'};
+    const aliases={lyra:'researcher',mak:'coder'};
     return [...new Set(bindings.map((binding,index)=>snapshot?.agents.find(a=>a.mesh_agent_id===binding || (a.runtime_id && a.runtime_id===(fleet.find(f=>f.id===binding)?.runtime_id || aliases[[c.a_role,c.b_role,c.c_role][index]] || [c.a_role,c.b_role,c.c_role][index])))?.id).filter(Boolean))];
   }
   function occupied(){return new Set((chatter?.enabled?chatter.conversations||[]:[]).filter(c=>['queued','approaching','dispatching','first','second','third','reply_wait'].includes(c.state)).flatMap(conversationAgents));}
@@ -111,7 +113,7 @@
   async function encounter(now){
     if(encounterPending || now-lastEncounter<3000 || !online || !chatterTab.owns(host(),chatter) || document.hidden)return;
     lastEncounter=now;
-    const busy=occupied(),available=floorAgents().filter(a=>a.roaming && !busy.has(a.id) && a.id!==draggingAgent && a.mesh_agent_id && (encounterCooldown[a.id]||0)<now);
+    const busy=occupied(),available=floorAgents().filter(a=>!a.external && a.office_bound && a.roaming && !busy.has(a.id) && a.id!==draggingAgent && a.mesh_agent_id && (encounterCooldown[a.id]||0)<now);
     const ideas=(chatter.ideas||[]).filter(i=>!i.task_id && i.host===host().split('--')[0] && i.reviews.length<5);
     const found=motion.nearby(available,positions,ideas,chatter.experimental_group_chat);if(!found)return;
     encounterPending=true;const generation=epoch;
@@ -140,31 +142,55 @@
   async function makeScrum(id){
     if(!online)return;
     const a=snapshot.agents.find(a=>a.id===id);if(!a || scrum(a))return;
+    if(a.external || !a.office_bound){say('Open this agent’s work board before selecting its Scrum Master.');return;}
     try{await api('orchestrator.set',{id});await refresh();say(`${a.name} is now Scrum Master.`);if($('agentDialog').open)$('agentDialog').close();}catch(e){say(e.message);}
   }
   function openAgent(id){
     selected=id;const a=snapshot.agents.find(a=>a.id===id);if(!a)return;
+    const form=$('roleForm');
+    form.hidden=!online || a.external || !a.office_bound;
+    form.elements.role.value=a.role || '';
+    form.elements.goal.value=a.goal || '';
+    form.querySelector('output').textContent='';
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      try {
+        await api('role.set',{id:a.id,role:form.elements.role.value.trim(),goal:form.elements.goal.value.trim()});
+        form.querySelector('output').textContent='Role saved';
+        await refresh();
+      } catch(error){form.querySelector('output').textContent=error.message;}
+    };
     $('agentName').textContent=a.name;$('agentDetail').textContent=[scrum(a)?'Scrum Master':a.role,a.native?.runtime,a.native?.model].filter(Boolean).join(' · ');
-    $('makeScrumMaster').disabled=scrum(a)||!online;
+    $('makeScrumMaster').disabled=scrum(a)||!online||a.external||!a.office_bound;
     const binding=a.mesh_agent_id || fleet.find(f=>(f.control_center_gateway===host()||f.id===host())&&f.runtime_id===(a.native?.runtime_id||a.runtime_id))?.id;
     $('agentMemory').hidden=!binding;$('agentMemory').onclick=()=>{$('agentDialog').close();MeshMemory.open(binding,a.name);};
     $('agentTerminal').hidden=!binding;if(binding)$('agentTerminal').href='/agents/'+encodeURIComponent(binding)+'/terminal';
+    $('agentOpenBoard').disabled=!binding;
+    $('agentOpenBoard').onclick=()=>{if(binding){$('officeHost').value=binding;$('officeHost').onchange();}};
+    $('agentConversation').hidden=!binding;if(binding)$('agentConversation').href='/?agent='+encodeURIComponent(binding);
     $('agentDialog').showModal();
   }
   $('makeScrumMaster').onclick=()=>makeScrum(selected);
-  function options(includeDefault=true){return (includeDefault?'<option value="">Scrum Master chooses</option>':'')+snapshot.agents.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}${scrum(a)?' · Scrum Master':''}</option>`).join('');}
+  function options(includeDefault=true){return (includeDefault?'<option value="">Scrum Master chooses</option>':'')+snapshot.agents.filter(a=>a.office_bound && !a.external).map(a=>`<option value="${esc(a.id)}">${esc(a.name)}${scrum(a)?' · Scrum Master':''}</option>`).join('');}
   function renderBoard(){
     if(draggedTask)return;
     const query=$('taskSearch').value.trim().toLowerCase(),filter=$('taskFilter').value;
     const tasks=snapshot.tasks.filter(t=>(!filter||t.assignee===filter)&&(!query||(t.title+' '+(t.description||'')).toLowerCase().includes(query)));
-    $('officeBoard').innerHTML=Object.entries(stages).map(([key,label])=>{
+    const markup=Object.entries(stages).map(([key,label])=>{
       const rows=tasks.filter(t=>stage(t)===key).sort((a,b)=>(a.order??a.position??0)-(b.order??b.position??0)||(b.priority||0)-(a.priority||0));
-      return `<section class="office-column" data-stage="${key}" aria-label="${label}" tabindex="0"><h3>${label}<span>${rows.length}</span></h3>${rows.map(t=>`<article class="mission-card ${key}" data-task="${esc(t.id)}" tabindex="0" role="button" aria-label="Open ${esc(t.title)}" draggable="${online&&!t.running}"><h4>${esc(t.title)}</h4><p>${esc(agentName(t.assignee))}</p>${(t.dependsOn||[]).some(id=>!snapshot.tasks.some(d=>d.id===id&&stage(d)==='done'))?'<p>Waiting on dependencies</p>':''}${key==='blocked'?'<p>Input or resolution needed</p>':''}<div class="task-card-meta"><span>${t.running?'● Working':esc(t.id.slice(-6))}</span><span>${(t.comments||[]).length} comments${t.priority?' · P'+esc(t.priority):''}</span></div></article>`).join('')||'<p class="empty-column">Drop a task here</p>'}</section>`;
+      return `<section class="office-column" data-stage="${key}" aria-label="${label}" tabindex="0"><h3>${label}<span>${rows.length}</span></h3>${rows.map(t=>`<article class="mission-card ${key}" data-task="${esc(t.id)}" tabindex="0" role="button" aria-label="Open ${esc(t.title)}" draggable="${online&&!t.running}"><h4>${esc(t.title)}</h4><p>${esc(agentName(t.assignee))}</p>${(t.dependsOn||[]).some(id=>!snapshot.tasks.some(d=>d.id===id&&stage(d)==='done'))?'<p>Waiting on dependencies</p>':''}${key==='blocked'?'<p>Input or resolution needed</p>':''}<div class="task-card-meta"><span>${t.running?'● Working':t.queued&&!t.scheduledAt?'Queued':t.scheduledAt?'Scheduled '+esc(new Date(t.scheduledAt).toLocaleString()):esc(t.id.slice(-6))}</span><span>${(t.comments||[]).length} comments${t.priority?' · P'+esc(t.priority):''}</span></div></article>`).join('')||'<p class="empty-column">Drop a task here</p>'}</section>`;
     }).join('');
+    const board=$('officeBoard');
+    if(board._markup===markup)return;
+    const offsets=[...board.children].map(c=>c.scrollTop);
+    const focus=document.activeElement?.dataset.task;
+    board.innerHTML=board._markup=markup;
+    [...board.children].forEach((c,i)=>c.scrollTop=offsets[i]||0);
+    if(focus)board.querySelector('[data-task="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true});
     $('officeBoard').querySelectorAll('[data-task]').forEach(card=>{
       card.onclick=()=>openTask(card.dataset.task);card.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();openTask(card.dataset.task);}};
       card.ondragstart=e=>{if(card.draggable===false){e.preventDefault();return;}draggedTask=card.dataset.task;e.dataTransfer.setData('text/plain',draggedTask);e.dataTransfer.effectAllowed='move';card.classList.add('dragging');};
-      card.ondragend=()=>{draggedTask=null;renderBoard();};
+      card.ondragend=()=>{card.classList.remove('dragging');draggedTask=null;renderBoard();};
     });
     $('officeBoard').querySelectorAll('[data-stage]').forEach(column=>{
       column.ondragover=e=>{if(!draggedTask)return;e.preventDefault();e.dataTransfer.dropEffect='move';column.classList.add('drag-over');};
@@ -178,11 +204,16 @@
   async function start(id){const result=await api('run',{id});say('Work queued with your Scrum Master.');await refresh();return result;}
   function fillTask(t){
     const f=$('taskEditForm');f.dataset.dirty='false';$('taskTitle').textContent=t.title;$('taskIdentity').textContent=`${t.id} · ${stages[stage(t)]}${t.running?' · active execution':''}`;
-    f.elements.title.value=t.title;f.elements.description.value=t.description||'';f.elements.assignee.innerHTML=options();f.elements.assignee.value=t.assignee||'';f.elements.priority.value=t.priority||0;
+    f.elements.title.value=t.title;f.elements.description.value=t.description||'';f.elements.assignee.innerHTML=options();f.elements.assignee.value=t.requestedAgent??t.assignee??'';f.elements.priority.value=t.priority||0;
     f.elements.dependsOn.innerHTML=snapshot.tasks.filter(x=>x.id!==t.id).map(x=>`<option value="${esc(x.id)}" ${(t.dependsOn||[]).includes(x.id)?'selected':''}>${esc(x.title)}</option>`).join('');
     for(const node of f.elements)node.disabled=!online||Boolean(t.running);
     $('taskStage').innerHTML=Object.entries(stages).map(([s,label])=>`<option value="${s}">${label}</option>`).join('');$('taskStage').value=stage(t);$('taskStage').disabled=!online||Boolean(t.running);$('moveTask').disabled=!online||Boolean(t.running);
     $('deleteTask').disabled=!online||Boolean(t.running);$('runTask').disabled=!online||Boolean(t.running)||snapshot.paused||!snapshot.runtimeReady||stage(t)==='done';
+    const scheduled=t.scheduledAt ? new Date(t.scheduledAt) : null;
+    if(document.activeElement!==$('taskScheduleAt'))$('taskScheduleAt').value=scheduled?new Date(scheduled.getTime()-scheduled.getTimezoneOffset()*60000).toISOString().slice(0,16):'';
+    for(const id of ['taskScheduleAt','saveTaskSchedule'])$(id).disabled=!online||Boolean(t.running)||t.status!=='todo';
+    $('cancelTaskSchedule').disabled=!online||Boolean(t.running)||!t.scheduledAt;
+    $('taskScheduleStatus').textContent=t.scheduledAt?'Scheduled for '+scheduled.toLocaleString()+'. Runs while the host is connected; a missed start resumes after reconnect.':'Runs through this agent’s native host while connected. Approvals and dependencies still apply.';
     const question=(t.humanQA||[]).filter(q=>!q.a).at(-1);$('taskQuestion').hidden=!question;$('taskQuestionText').textContent=question?.q||'';
     $('taskResult').hidden=!t.result;$('taskResult').querySelector('pre').textContent=t.result||'';
     $('taskComments').innerHTML=(t.comments||[]).map(c=>`<li><strong>${esc(c.author||'Agent')}</strong><small>${esc(c.createdAt?new Date(c.createdAt).toLocaleString():'')}${c.kind?' · '+esc(c.kind):''}</small>${esc(c.text)}</li>`).join('')||'<li class="muted">No comments yet. Context stays with this task.</li>';
@@ -190,12 +221,14 @@
   function openTask(id){const t=snapshot.tasks.find(t=>t.id===id);if(!t)return;taskId=id;fillTask(t);$('taskError').textContent='';$('taskDialog').showModal();}
   async function taskMutation(operation,args,after){
     const id=taskId,generation=epoch;
-    try{await api(operation,{id,...args});if(after)await after(id);await refresh();const t=snapshot.tasks.find(t=>t.id===id);if(t&&id===taskId&&generation===epoch)fillTask(t);$('taskError').textContent='';}catch(e){$('taskError').textContent=e.message;}
+    try{const result=await api(operation,{id,...args});if(after&&!result.snapshot?.tasks.some(t=>t.id===id&&t.queued))await after(id);await refresh();const t=snapshot.tasks.find(t=>t.id===id);if(t&&id===taskId&&generation===epoch)fillTask(t);$('taskError').textContent='';}catch(e){$('taskError').textContent=e.message;}
   }
   $('taskEditForm').oninput=()=>{$('taskEditForm').dataset.dirty='true';};
   $('taskEditForm').onsubmit=e=>{e.preventDefault();const f=e.target;taskMutation('task.update',{title:f.elements.title.value,description:f.elements.description.value,assignee:f.elements.assignee.value,dependsOn:[...f.elements.dependsOn.selectedOptions].map(o=>o.value),priority:Number(f.elements.priority.value)});};
   $('moveTask').onclick=async()=>{await move(taskId,$('taskStage').value);const t=snapshot.tasks.find(t=>t.id===taskId);if(t)fillTask(t);};
   $('runTask').onclick=()=>taskMutation('run',{});
+  $('taskScheduleForm').onsubmit=e=>{e.preventDefault();const due=new Date($('taskScheduleAt').value);if(!Number.isFinite(due.getTime())||due.getTime()<=Date.now()){$('taskError').textContent='Choose a future date and time.';return;}taskMutation('task.schedule',{at:due.toISOString()});};
+  $('cancelTaskSchedule').onclick=()=>taskMutation('task.schedule',{at:''});
   $('taskCommentForm').onsubmit=async e=>{e.preventDefault();const text=e.target.elements.text.value;await taskMutation('task.comment',{text});if(!$('taskError').textContent)e.target.reset();};
   $('taskAnswerForm').onsubmit=e=>{e.preventDefault();taskMutation('task.approve',{answer:e.target.elements.answer.value},id=>snapshot.paused?Promise.resolve():start(id));};
   $('deleteTask').onclick=async()=>{if(!confirm('Delete this task? Its removal is recorded in the host activity history.'))return;try{await api('task.delete',{id:taskId});$('taskDialog').close();taskId=null;await refresh();}catch(e){$('taskError').textContent=e.message;}};
@@ -204,7 +237,7 @@
   $('missionForm').onsubmit=async e=>{
     e.preventDefault();const f=e.target,button=f.querySelector('[type=submit]'),requestEpoch=epoch;button.disabled=true;
     let created=null;
-    try{const files=[...$('missionFormFiles').files],references=files.length?await FactoryFiles.attach(host(),files,text=>$('missionFormFileStatus').textContent=text):[];if(requestEpoch!==epoch)throw Error('Gateway changed; task was not created.');const result=await api('task.create',{title:f.elements.title.value,description:FactoryFiles.brief(f.elements.description.value,references),assignee:f.elements.assignee.value,dependsOn:[...f.elements.dependsOn.selectedOptions].map(o=>o.value),needsApproval:f.elements.needsApproval.checked});created=result.result?.id||result.id;const canStart=!f.elements.needsApproval.checked&&!snapshot.paused&&snapshot.runtimeReady;f.reset();$('missionDialog').close();await refresh();if(canStart&&created)await start(created);else say('Task added to Intake.');}
+    try{const files=[...$('missionFormFiles').files],references=files.length?await FactoryFiles.attach(host(),files,text=>$('missionFormFileStatus').textContent=text):[];if(requestEpoch!==epoch)throw Error('Gateway changed; task was not created.');const result=await api('task.create',{title:f.elements.title.value,description:FactoryFiles.brief(f.elements.description.value,references),assignee:f.elements.assignee.value,dependsOn:[...f.elements.dependsOn.selectedOptions].map(o=>o.value),needsApproval:f.elements.needsApproval.checked});created=result.result?.id||result.id;const queued=result.snapshot?.tasks.find(t=>t.id===created)?.queued;const canStart=!queued&&!f.elements.needsApproval.checked&&!snapshot.paused;f.reset();$('missionDialog').close();await refresh();if(canStart&&created)await start(created);else say(queued?'Queued for Scrum Master.':'Task added to Intake.');}
     catch(error){if(created){say('Task created; execution is waiting: '+error.message);await refresh();}else f.querySelector('.dialog-error').textContent=error.message;}finally{button.disabled=false;}
   };
   async function refresh(){
@@ -212,15 +245,18 @@
     try{
       const response=await fetch('/api/status');if(!response.ok)throw Error('Fleet status unavailable.');
       const status=await response.json();if(requestEpoch!==epoch)return;fleet=status.agents||[];
-      const hosts=fleet.filter(a=>!a.control_center_gateway && !a.office_worker && a.trust_state==='verified');
-      const selectedHost=host();
-      const choices=hosts.map(a=>[a.id,`${a.name} · ${a.transport==='connected'?'connected':'offline'}`]);
+      const hosts=MeshRuntime.enrolledFleet(fleet);
+      const selectedHost=selection();
+      const choices=hosts.map(a=>[a.id,`${a.name} · ${a.transport==='connected'?'connected':'offline'}${a.trust_state!=='verified'?' · verification required':''}`]);
       if(JSON.stringify([...$('officeHost').options].map(o=>[o.value,o.text]))!==JSON.stringify(choices)){
         $('officeHost').replaceChildren(...choices.map(([id,label])=>new Option(label,id)));
         if(hosts.some(a=>a.id===selectedHost))$('officeHost').value=selectedHost;
       }
-      if(!host())throw Error('Generate a connection prompt from the agent fleet to connect your gateway.');
-      const gateway=hosts.find(a=>a.id===host());
+      snapshot=MeshRuntime.unifiedOffice(snapshot || {agents:[],tasks:[],interactions:[]},fleet,host());renderFloor();
+      if(!selection())throw Error('Generate a connection prompt from the agent fleet to enroll an agent.');
+      const member=hosts.find(a=>a.id===selection());
+      if(member?.trust_state!=='verified')throw Error('Complete this agent’s verification from the agent fleet.');
+      const gateway=fleet.find(a=>a.id===host());
       if(gateway?.transport!=='connected')throw Error('Your gateway is offline. Mesh will reconnect when it becomes available.');
       const result=await api('snapshot');if(requestEpoch!==epoch)return;
       snapshot=MeshRuntime.unifiedOffice(result.snapshot,fleet,host());online=true;
@@ -228,10 +264,10 @@
       if(document.activeElement!==$('maxIterations'))$('maxIterations').value=snapshot.maxIterations;
       $('officeRuntimeNotice').textContent=MeshRuntime.officeReadinessNotice(snapshot);
       const filter=$('taskFilter').value;$('taskFilter').innerHTML='<option value="">All agents</option>'+options(false);$('taskFilter').value=filter;
-      renderFloor();renderBoard();say(snapshot.paused?'Work paused · your board remains available':'Connected · tasks and agent state come from your gateway');
+      renderFloor();renderBoard();say(snapshot.paused?'Work paused · your board remains available':'Connected · all enrolled agents are shown; this board belongs to the selected agent’s host');
       if($('taskDialog').open && $('taskEditForm').dataset.dirty!=='true' && !$('taskDialog').contains(document.activeElement?.closest('input,textarea,select'))) {const current=snapshot.tasks.find(t=>t.id===taskId);if(current)fillTask(current);}
       if($('taskDialog').open && !snapshot.tasks.some(t=>t.id===taskId)){$('taskDialog').close();taskId=null;}
-    }catch(e){if(requestEpoch!==epoch)return;online=false;$('officeSignal').classList.remove('online');for(const id of ['openMission','officePause','saveOfficeSettings'])$(id).disabled=true;if(snapshot){snapshot.agents=snapshot.agents.map(a=>({...a,native:{...(a.native||{}),transport:'not-connected'}}));renderFloor();}renderLinks();say(e.message);}
+    }catch(e){if(requestEpoch!==epoch)return;online=false;$('officeSignal').classList.remove('online');for(const id of ['openMission','officePause','saveOfficeSettings'])$(id).disabled=true;if(snapshot){renderFloor();}renderLinks();say(e.message);}
     finally{pending=false;}
   }
   async function loadShared(){

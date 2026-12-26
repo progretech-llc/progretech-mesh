@@ -1,0 +1,52 @@
+/* Shared theme tokens also cover standalone pages that do not import app.css. */
+:root{color-scheme:dark;--bg:#0b0d10;--panel:#11151a;--panel-2:#161b22;--panel-3:#0f1318;--border:#232a33;--muted:#8d97a4;--text:#f4f7fb;--soft:#c6ced8;--accent:#6fb7ff;--accent-2:#90c9ff;--ok:#73d69e;--warn:#f6c56b;--danger:#ff7a84;--shadow:0 18px 44px rgba(0,0,0,.24)}
+:root[data-theme=light]{color-scheme:light;--bg:#f3f6fa;--panel:#fff;--panel-2:#e9eff6;--panel-3:#f5f8fc;--border:#c5d1df;--muted:#526579;--text:#172638;--soft:#344b61;--accent:#1769a9;--accent-2:#135c96;--ok:#147747;--warn:#8c5d0b;--danger:#b72e43;--shadow:0 12px 32px rgba(26,48,72,.09);--line:#c5d1df;--office-yellow:#80600b;--office-blue:#1769a9;--office-green:#147747;--office-pink:#a83c76;--office-border:#c5d1df;--office-muted:#526579}
+.mesh-theme-toggle{display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 auto;white-space:nowrap;min-height:40px;border:1px solid var(--border);border-radius:10px;padding:9px 12px;background:var(--panel);color:var(--text);font:inherit;font-size:12px;cursor:pointer}
+.mesh-theme-toggle:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.login-brand .mesh-theme-toggle{margin-left:auto}.mesh-theme-floating{position:fixed;right:16px;top:16px;z-index:1300}.top-actions{flex-wrap:wrap}.topbar{flex-wrap:wrap}
+:root[data-theme=light] body{background:var(--bg);color:var(--text)}
+:root[data-theme=light] .topbar{background:rgba(243,246,250,.96);border-color:var(--border)}
+:root[data-theme=light] :is(.hero-main,.hero-side,.panel,.login-shell,.gateway-guide,.local-tile,.local-panel,.onboarding-tile,.modal-card,.mesh-update-dialog,.office-floor-panel,.office-board,.chatter-panel,.office-dialog,.local-dialog,.onboarding-dialog,.agent-memory-dialog){background:var(--panel);color:var(--text);border-color:var(--border);box-shadow:var(--shadow)}
+:root[data-theme=light] :is(.login-note,.meta-box,.event,.composer,.terminal,.toast,.buddy-sprite-row,.monitor-content,.fleet-empty,.floor-empty,.chatter-notice,.task-column,.mission-card,.node-orb,pre){background:var(--panel-3);color:var(--soft);border-color:var(--border)}
+:root[data-theme=light] :is(input:not([type=checkbox]):not([type=radio]):not([type=color]),select,textarea){background:var(--panel-3)!important;color:var(--text)!important;border-color:var(--border)!important;color-scheme:light!important}
+:root[data-theme=light] :is(input,textarea)::placeholder{color:var(--muted)}
+:root[data-theme=light] :is(select option,.onboarding-dialog select option){background:var(--panel);color:var(--text)}
+:root[data-theme=light] :is(.agent-actions button,.agent-card-primary button,.agent-card-primary a,.agent-card-role button,.agent-tool-grid button,.agent-tool-grid a,.agent-tool-grid label,.office-body button:not(.primary-btn),.office-body .ghost-btn,.local-shell button:not(.primary-btn),.local-dialog button:not(.primary-btn),.onboarding-dialog [data-close]){background:var(--panel-2);color:var(--text);border-color:var(--border)}
+:root[data-theme=light] :is(.agent-actions .monitor,.agent-card-primary .monitor){background:#e0effb;border-color:#9dbed9;color:var(--accent-2)}
+:root[data-theme=light] :is(.login-shell p,.onboarding-tile small,.onboarding-dialog p,.local-tile p,.local-panel p,.office-dialog p,.office-header p,.office-panel-head p,.mission-card p,.task-card-meta,.chatter-line,.office-connection,.floor-legend,.node-role,.office-attribution,.office-attribution a,.office-body .muted,.office-settings,.agent-card-tools summary,.gateway-guide li span,#manageAgentsModal p,#agentModal .enrollment-help){color:var(--muted)}
+:root[data-theme=light] :is(.login-brand span,.login-footer,.login-note,#manageAgentsModal label,.office-body label,.node-name,.gateway-guide li strong){color:var(--soft)}
+:root[data-theme=light] .brand-mark{background:var(--panel-2)}
+:root[data-theme=light] .locked{background:#fff0f1;color:var(--danger);border-color:#df9ba5}
+:root[data-theme=light] .office-floor{background:radial-gradient(ellipse at 45% 50%,#dceaf2,transparent 65%),#edf3f8;border-color:var(--border)}
+:root[data-theme=light] .floor-grid{background-image:radial-gradient(#6b8196 1px,transparent 1px)}
+:root[data-theme=light] .office-body .floor-task{background:#e0effb;color:var(--accent-2)}
+:root[data-theme=light] :is(.danger-btn,.dialog-error,.local-error){color:var(--danger)!important}
+:root[data-theme=light] :is(.terminal .ok,body[data-agent] #status){color:var(--ok)}
+:root[data-theme=light] :is(.terminal .accent,.gateway-guide .eyebrow,.agent-card.director .agent-name strong:after){color:var(--accent-2)}
+:root[data-theme=light] :is(.agent-card.scrum-master .agent-name strong:after,.agent-card-role button){color:var(--warn)}
+:root[data-theme=light] :is(.onboarding-tile:hover,.local-add){background:var(--panel-2);color:var(--accent-2)}
+:root[data-theme=light] .bottom-nav{background:rgba(243,246,250,.98);border-color:var(--border)}
+:root[data-theme=light] .affiliate-sponsor small{color:var(--muted)}
+@media(max-width:599px){.mesh-theme-toggle{padding:8px 10px;min-height:38px}.top-actions{gap:6px}.login-brand{flex-wrap:wrap}}
+:root[data-theme=light] :is(.metric,.transport-pill.not-connected,.command-box,.enrollment-help,.mesh-terminal-stream,.mesh-file-card,.cc-notice,.cc-result,.task-card){background:var(--panel-3);color:var(--soft);border-color:var(--border)}
+:root[data-theme=light] :is(.composer .voice,.attachment-button,.mesh-file-card button,.cc-main button,.task-board button){background:var(--panel-2);color:var(--text);border-color:var(--border)}
+:root[data-theme=light] :is(.cc-main label,.task-card label,.mesh-line .mesh-body,.mesh-file-card strong){color:var(--soft)}
+:root[data-theme=light] :is(.cc-muted,.mesh-line time,.mesh-line details,.mesh-line summary){color:var(--muted)}
+:root[data-theme=light] :is(.cc-badge,.identity-grid code,.task-board a,.mesh-line .mesh-kind,.mesh-line.dir-out .mesh-dir){color:var(--accent-2)}
+:root[data-theme=light] .mesh-line.dir-in .mesh-dir{color:var(--ok)}
+:root[data-theme=light] .mesh-line.dir-err .mesh-dir{color:var(--danger)}
+:root[data-theme=light] :is(.mesh-line.dir-file .mesh-dir){color:var(--warn)}
+:root[data-theme=light] :is(.cc-permissions,.cc-main th,.cc-main td,.agent-identity-row,.task-comments li){border-color:var(--border)}
+:root[data-theme=light] .composer .send{color:#fff}
+:root[data-theme=light] .cc-notice.error{background:#fff0f1;color:var(--danger)}
+:root[data-theme=light] :is(.mobile-view-switch,.bottom-nav button.active){background:var(--panel-2);border-color:var(--border);color:var(--text)}
+:root[data-theme=light] :is(.mobile-view-switch button,.bottom-nav button){color:var(--soft)}
+:root[data-theme=light] .mobile-view-switch button.active{background:var(--panel);color:var(--text)}
+:root[data-theme=light] :is(.attachment-btn,.file-offer,.group-choice,.agent-memory-dialog pre){background:var(--panel-3);border-color:var(--border);color:var(--soft)}
+:root[data-theme=light] :is(.sync-main p,.sync-main li,.sync-main dt,.sync-main label,.sync-main summary,.sync-prompt-label,.agent-memory-dialog label){color:var(--soft)}
+:root[data-theme=light] :is(.sync-release,.sync-instructions){border-color:var(--border)}
+:root[data-theme=light] .factory-app button.primary-btn{color:#fff}
+:root[data-theme=light]{background:var(--bg);color:var(--text)}
+:root[data-theme=light] .mobile-monitor-bar{background:rgba(243,246,250,.96)}
+:root[data-theme=light] .mobile-monitor-bar button.active{background:var(--panel-2);color:var(--text)}
+:root[data-theme=light] .agent-memory-dialog button{background:var(--panel-2);color:var(--text);border-color:var(--border)}
+:root[data-theme=light] .agent-memory-dialog details p{color:var(--soft)}
