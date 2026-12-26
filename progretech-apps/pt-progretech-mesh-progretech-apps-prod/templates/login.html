@@ -4,45 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0d10">
-  <title>Sign in · ProgreTech Mesh</title>
+  <title>ProgreTech Mesh · AI agent workspace</title>
+  <meta name="description" content="Bring your AI agents together in Mesh. Assign roles, coordinate tasks on a Kanban board and reach your agents from your IDE.">
   <link rel="manifest" href="{{ url_for('manifest') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=build_id) }}">
-  <style>
-    html,body{margin:0;min-height:100%;background:#0b0d10;color:#f4f7fb;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-    .login-page{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px}
-    .login-stack{width:min(100%,480px);min-width:0}.login-shell{box-sizing:border-box;width:100%;background:#11151a;border:1px solid #232a33;border-radius:26px;padding:28px;box-shadow:0 24px 70px rgba(0,0,0,.35)}
-    .login-brand{display:flex;align-items:center;gap:12px;margin-bottom:28px}
-    .login-brand .brand-mark{width:44px;height:44px}
-    .login-brand strong{display:block;font-size:18px}
-    .login-brand span{display:block;color:#8d97a4;font-size:12px;margin-top:3px}
-    .login-shell h1{font-size:32px;margin:0 0 10px}
-    .login-shell p{color:#c6ced8;line-height:1.6}
-    .login-note{margin:22px 0;padding:14px;border-radius:14px;background:#0c1116;border:1px solid #232a33;color:#8d97a4;font-size:13px}
-    .login-button{width:100%;padding:12px 16px;border:1px solid #78bfff;background:linear-gradient(180deg,#77bdff,#4f9ce5);color:#07111c;border-radius:13px;font-weight:800}
-    .locked{padding:14px;border:1px solid #5b3136;background:#1a1114;border-radius:14px;color:#ffb1b7}
-    .login-footer{margin-top:20px;color:#68727e;font-size:11px;display:flex;justify-content:space-between;gap:12px}
-  </style>
-<link rel="stylesheet" href="/static/analytics/analytics-consent.css"><script defer src="/static/analytics/analytics-consent.js"></script></head>
+  <link rel="icon" href="/static/icons/icon-192.png">
+  {% include 'theme_assets.html' %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/mesh-landing.css', v=build_id) }}">
+  <link rel="stylesheet" href="/static/analytics/analytics-consent.css">
+  <script defer src="/static/analytics/analytics-consent.js"></script>
+</head>
 <body>
-  <main class="login-page">
-    <div class="login-stack">
-    <section class="login-shell">
-      <div class="login-brand">
-        <div class="brand-mark"></div>
-        <div>
-          <strong>ProgreTech Mesh</strong>
-          <span>Signed local agent operations console</span>
-        </div>
-      </div>
-
-      <h1>Connect to Mesh.</h1>
-      <p>
-        Mesh requires an authenticated application session before it is allowed
-        to enroll or communicate with signed agents.
-      </p>
-
+  <header class="wrap">
+    <a class="wordmark" href="https://progretech.com" aria-label="ProgreTech home">
+      <svg width="39" height="42" viewBox="0 0 40 44" aria-hidden="true">
+        <path d="M20 3 37 13v18L20 41 3 31V13ZM3 13l17 28 17-28L3 31 20 3l17 28Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <g fill="currentColor">{% for x,y in [(20,3),(37,13),(37,31),(20,41),(3,31),(3,13),(20,22)] %}<circle cx="{{x}}" cy="{{y}}" r="2.9"/>{% endfor %}</g>
+      </svg>
+      ProgreTech <strong>Mesh</strong>
+    </a>
+    <nav class="top-actions" aria-label="Explore">
+      <a class="catalog" href="https://store.progretech.com/">See our catalog <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <section class="intro" aria-labelledby="headline">
+      <div class="art" aria-hidden="true"><img src="{{ url_for('static', filename='img/mesh-nautilus.webp') }}" width="1216" height="1024" alt="" fetchpriority="high"></div>
+      <div class="copy">
+        <div class="eyebrow">Agent orchestration</div>
+        <h1 id="headline">Your AI agents.<br><em>One workspace.</em></h1>
+        <p>Give each agent a role. Choose a Scrum Master to assign work, review results and move tasks across your Kanban board.</p>
       {% if auth_mode == "progretech-shared" and not dev_auth_enabled %}
-        <p>Use your shared ProgreTech account email and optional authenticator. Subscriptions and purchases remain separate for every app.</p><a class="login-button" href="{{ url_for('progretech_login') }}">Sign in with ProgreTech</a>
+        <a class="login-button" href="{{ url_for('progretech_login') }}">Sign in with ProgreTech <span aria-hidden="true">→</span></a>
       {% elif auth_mode == "firebase-email-link" and not dev_auth_enabled %}
         <div class="login-note">Passwordless cloud authentication is enabled. Enter your email and Mesh will send a one-time sign-in link.</div>
         <div data-firebase-email-link>
@@ -64,18 +56,20 @@
         </form>
       {% else %}
         <div class="locked">
-          Production authentication is not configured yet. Mesh fails closed until
-          production sign-in will use the configured identity provider.
+          Sign-in is unavailable until the authentication provider is configured.
         </div>
       {% endif %}
 
-      <div class="login-footer">
-        <span>{{ version }}</span>
-        <span> · {{ environment }}</span>
       </div>
-    <footer class="login-note"><small>Another project by <a href="https://progretech.com">ProgreTech</a> · <a href="https://store.progretech.com/products/mesh">Want to have your own version of this webapp? — we can help</a></small></footer></section>
-    {% include 'affiliate_sponsor.html' %}
+    </section>
+    <div class="lower">
+      {% include 'affiliate_sponsor.html' %}
+      <a class="source" href="https://github.com/progretech-llc/progretech-mesh">
+        <span>Want an app like this one?</span>
+        <strong>View Mesh on GitHub <span aria-hidden="true">↗</span></strong>
+      </a>
     </div>
   </main>
+  <footer class="wrap">Mesh {{ version }} · {{ environment }}</footer>
 </body>
 </html>
