@@ -74,9 +74,24 @@ footer.wrap{font-size:10px;text-align:right;color:var(--muted);padding:20px 0 48
   .login-button{width:100%}
 }
 @media(max-width:365px){.wordmark{font-size:15px}.wordmark svg{width:22px}.catalog{font-size:12px}header{gap:5px}}
-@media(max-height:720px) and (min-width:701px){
+@media(max-height:820px) and (min-width:701px){
   header{min-height:74px}
   .intro{min-height:460px;padding:38px 0}
   .art img{max-height:490px;object-fit:contain}
   h1{font-size:clamp(48px,6.15vw,76px)}
+}
+
+/* Consent stays in the document flow so it cannot cover authentication or ads. */
+body{display:flex;flex-direction:column}
+body .pt-analytics-consent:not([hidden]){
+  position:static;order:-1;width:100%;max-width:none;display:flex;align-items:center;
+  justify-content:center;gap:10px;flex-wrap:wrap;border:0;border-radius:0;
+  padding:10px 5%;box-shadow:none;background:var(--panel-2);color:var(--text)
+}
+body .pt-analytics-consent p{margin:0;max-width:66ch}
+body .pt-analytics-consent button{margin:0}
+body .pt-analytics-settings{position:static;align-self:center;margin:0 0 20px}
+footer.wrap{padding-bottom:18px}
+@media(max-width:700px){
+  body .pt-analytics-consent:not([hidden]){font-size:13px;justify-content:flex-start}
 }
