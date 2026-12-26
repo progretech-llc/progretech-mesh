@@ -221,7 +221,7 @@ def main() -> int:
     parser.add_argument("--token", default="", help="One-time pairing token from Mesh")
     parser.add_argument("--credential", default="", help="Signed reconnect credential from Mesh")
     parser.add_argument("--reconnect-seconds", type=int, default=5)
-    parser.add_argument("--heartbeat-seconds", type=int, default=5)
+    parser.add_argument("--heartbeat-seconds", type=int, default=0, help="Periodic status interval in seconds (0 disables)")
     args = parser.parse_args()
 
     if not args.token and not args.credential:
@@ -260,7 +260,7 @@ def main() -> int:
         while True:
             now = time.time()
 
-            if now >= next_heartbeat:
+            if args.heartbeat_seconds > 0 and now >= next_heartbeat:
                 ws.send(json.dumps(heartbeat_payload(args.agent, started)))
                 next_heartbeat = now + max(2, args.heartbeat_seconds)
 

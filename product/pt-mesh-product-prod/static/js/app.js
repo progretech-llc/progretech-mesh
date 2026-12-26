@@ -838,7 +838,7 @@
     const raw = String(
       message?.payload?.channel ||
       message?.channel ||
-      (message?.type === "message_response" ? "mesh" : "") ||
+      (["user_message","group_message","message_pending","message_error","message_response"].includes(message?.type) ? "mesh" : "") ||
       ""
     ).toLowerCase();
     if (raw === "telegram") return "telegram";
@@ -853,7 +853,17 @@
   }
 
 
+  const hideSystemMessages = document.getElementById("hideSystemMessages");
+  if (hideSystemMessages) {
+    try { hideSystemMessages.checked = localStorage.getItem("mesh-hide-sys") === "true"; } catch {}
+    hideSystemMessages.addEventListener("change", () => {
+      try { localStorage.setItem("mesh-hide-sys", String(hideSystemMessages.checked)); } catch {}
+      rerenderFilteredEvents();
+    });
+  }
+
   function eventMatchesFilters(message) {
+    if (hideSystemMessages?.checked && terminalDirection(message).label === "SYS") return false;
     const query = String(eventSearch?.value || "").trim().toLowerCase();
     const severity = String(severityFilter?.value || "all");
     const channel = String(channelFilter?.value || "all");
@@ -2069,11 +2079,32 @@
 
   document.getElementById("groupRoomButton")?.addEventListener("click", openGroupRoom);
   document.getElementById("mobileRoomsButton")?.addEventListener("click", openGroupRoom);
-  document.getElementById("heartbeatButton")?.addEventListener("click", async () => {
-    if (!selectedAgentId) { showToast("Select Monitor live on an agent first."); return; }
-    const response = await fetch(`/api/agents/${encodeURIComponent(selectedAgentId)}/heartbeat-request`, {method:"POST"});
-    const data = await response.json();
-    showToast(response.ok ? "Heartbeat requested." : `Heartbeat failed: ${data.error || response.status}`);
+  const heartbeatInterval = document.getElementById("heartbeatInterval");
+  if (heartbeatInterval) heartbeatInterval.value = "0";
+  let heartbeatTimer, heartbeatPending = false;
+  async function requestHeartbeat(automatic = false) {
+    if (!selectedAgentId) {
+      if (!automatic) showToast("Select Monitor live on an agent first.");
+      return;
+    }
+    if (heartbeatPending) return;
+    const gateway = fleet.find(a => a.id === selectedAgentId)?.control_center_gateway || selectedAgentId;
+    heartbeatPending = true;
+    try {
+      const response = await fetch(`/api/agents/${encodeURIComponent(gateway)}/heartbeat-request`, {method:"POST"});
+      if (!response.ok) throw new Error((await response.json()).error || response.status);
+      if (!automatic) showToast("Heartbeat requested.");
+    } catch (error) {
+      showToast(`Heartbeat failed: ${error.message}`);
+    } finally {
+      heartbeatPending = false;
+    }
+  }
+  document.getElementById("heartbeatButton")?.addEventListener("click", () => requestHeartbeat());
+  heartbeatInterval?.addEventListener("change", () => {
+    clearInterval(heartbeatTimer);
+    const seconds = Number(heartbeatInterval.value);
+    if (seconds > 0) heartbeatTimer = setInterval(() => requestHeartbeat(true), seconds * 1000);
   });
 
   document.getElementById("openFleetButton")?.addEventListener("click", () => document.getElementById("agents")?.scrollIntoView({behavior:"smooth"}));

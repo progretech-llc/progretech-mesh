@@ -75,3 +75,12 @@ The native connector supports Claude Code, Codex, OpenCode and operator-configur
 ## 2026-12-26 · Public sign-in page
 
 The public page uses templates/login.html, static/css/mesh-landing.css and static/img/mesh-nautilus.webp. The original hero was generated on the workstation RTX 3090 with the registered progretech_klein4b workflow, seed 2508901154, job 640255fb-c3df-4982-bd3f-2e4563da621c. It is served locally without third-party template media, remote fonts or animation dependencies. Motion respects the system preference. The page retains shared sign-in, Firebase email links, local development and locked states, theme selection, analytics consent and the StackSocial affiliate partial. The catalog opens https://store.progretech.com/ and the source link opens https://github.com/progretech-llc/progretech-mesh.
+
+## Mesh gateway status and model discovery · 2026-12-26
+
+The dashboard starts each tab with automatic heartbeats off. The monitored gateway can receive one manual request or a request every 1, 5, 15 or 60 minutes. Linked agents share their gateway. The native connector answers with connectivity only, without task dispatch or inference. It checks the local roster every ten seconds and sends it on connection and changes. The standalone gateway defaults to --heartbeat-seconds 0.
+
+Mixed rosters report configured model names, including Claude settings and remote connector entries. These names do not indicate current memory residency. Mak uses the OpenClaw mak agent over SSH with prompt input through a temporary private file. Lyra uses Hermes. Update remote model metadata when changing remote defaults.
+
+### Active chat display · 2026-12-26
+Hide SYS messages is opt-in and remembered per browser. It filters the monitored stream and its buffered events without deleting history. Pending chat shows WAIT and failures show ERR. The Mesh channel includes both sides of the exchange and progress. Automatic gateway heartbeat requests start Off on each page load, independently of display preferences and connection keepalives.

@@ -104,6 +104,16 @@ class Platform:
             rows.append({'runtime_id': profile, 'native_id': profile, 'name': 'Codex ' + profile,
                          'role': 'Native Codex installation', 'model': cfg.get('model', ''),
                          'memory_provider': 'native configured', 'rag_available': None})
+        elif self.kind in {'openclaw', 'hermes'} and self.config.get('ssh_host'):
+            host = self.config['ssh_host']
+            agent = self.config.get('native_id', 'default')
+            if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}', host):
+                raise ValueError('invalid_ssh_host')
+            if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,49}', agent):
+                raise ValueError('invalid_remote_agent')
+            rows.append(dict(runtime_id=agent, native_id=agent, name=host,
+                             role='OpenClaw agent' if self.kind == 'openclaw' else 'Hermes agent',
+                             model=self.config.get('model', ''), memory_provider='native', rag_available=None))
         elif self.kind == 'openclaw':
             root = Path(self.config.get('runtime_home', self.home / '.openclaw')).expanduser()
             cfg = json.loads((root / 'openclaw.json').read_text())
@@ -141,14 +151,11 @@ class Platform:
         elif self.kind == 'claude':
             if not shutil.which('claude') and not (self.home/'.local/bin/claude').is_file():
                 raise ValueError('runtime_executable_required')
+            settings = Path(self.config.get('runtime_home', self.home / '.claude')).expanduser() / 'settings.json'
+            cfg = json.loads(settings.read_text()) if settings.is_file() else {}
+            model = os.getenv('ANTHROPIC_MODEL') or cfg.get('env', {}).get('ANTHROPIC_MODEL') or cfg.get('model', '')
             rows.append(dict(runtime_id='default', native_id='default', name='Claude', role='Claude Code',
-                             model='', memory_provider='native', rag_available=None))
-        elif self.kind == 'hermes' and self.config.get('ssh_host'):
-            # Only local operator configuration can select an SSH alias.
-            if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}', self.config['ssh_host']):
-                raise ValueError('invalid_ssh_host')
-            rows.append(dict(runtime_id='default', native_id='default', name=self.config['ssh_host'],
-                             role='Hermes agent', model='', memory_provider='native', rag_available=None))
+                             model=model, memory_provider='native', rag_available=None))
         elif self.kind == 'hermes':
             root = Path(self.config.get('runtime_home', self.home / '.hermes')).expanduser()
             paths = [('default', root), *((p.name, p) for p in sorted((root / 'profiles').glob('*')) if p.is_dir())]
@@ -209,7 +216,7 @@ class Platform:
         row = self.rows.get(runtime)
         if not row or not row['enabled']:
             raise ValueError('runtime_agent_disabled_or_unavailable')
-        if self.kind == 'openclaw':
+        if self.kind == 'openclaw' and not self.config.get('ssh_host'):
             root = Path(self.config.get('runtime_home', self.home / '.openclaw')).expanduser()
             cfg = json.loads((root / 'openclaw.json').read_text())
             self.config['endpoint'] = 'http://127.0.0.1:' + str(int(cfg.get('gateway', {}).get('port', 18789))) + '/v1'
@@ -237,11 +244,18 @@ class Platform:
             parts.append(message['role'].upper() + ':\n' + content)
         text = '\n\n'.join(parts)
         exe = shutil.which(self.kind) or shutil.which(self.kind, path=str(self.home / '.local/bin'))
-        if not exe:
+        if not exe and self.kind != 'openclaw':
             raise ValueError('runtime_executable_required')
         if self.kind == 'harness':
             return self._harness_complete(row, text, exe)
-        if self.kind == 'hermes':
+        if self.kind == 'openclaw':
+            # Keep the prompt out of argv and shell interpolation.
+            command = ('''set -eu; file=$(mktemp); trap 'rm -f -- "$file"' EXIT; '''
+                       'cat > "$file"; openclaw agent --agent ' + row['native_id'] +
+                       ' --message-file "$file" --json')
+            args = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+                    self.config['ssh_host'], command]
+        elif self.kind == 'hermes':
             args = [exe, '--profile', runtime, 'chat', '--query-file', '-', '--quiet']
             if self.config.get('ssh_host'):
                 command = 'hermes chat --query-file - --quiet'
@@ -272,6 +286,10 @@ class Platform:
         if result.returncode:
             raise ValueError('runtime_execution_failed_check_local_logs')
         reply = result.stdout.strip()
+        if self.kind == 'openclaw':
+            outcome = json.loads(reply)
+            payloads = outcome.get('result', outcome).get('payloads', [])
+            reply = '\n'.join(item['text'] for item in payloads if item.get('text'))
         if self.kind == 'claude':
             outcome = json.loads(reply)
             if outcome.get('is_error'):

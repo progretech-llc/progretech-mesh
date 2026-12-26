@@ -29,6 +29,7 @@ class PlatformTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'Native Factory board requires host Node.js')
     def test_mixed_roster_routes_exact_native_bindings_and_preserves_labels(self):
+        self.enterContext(patch("gateway.platform_gateway.native_factory_status", return_value={}))
         from mesh_control_center import register_gateway_agents
         root=self.home/'.codex';root.mkdir()
         (root/'local.config.toml').write_text('model="local-coder"\n')
@@ -72,6 +73,7 @@ class PlatformTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'Factory board requires host Node.js')
     def test_browser_routes_share_roster_and_refresh_model_and_runtime(self):
+        self.enterContext(patch("gateway.platform_gateway.native_factory_status", return_value={}))
         from flask import Flask
         from mesh_control_center import register_gateway_agents, control_relay
         from mesh_factory_control import register_factory_routes, factory_relay
@@ -264,3 +266,22 @@ def test_codex_relay_uses_final_answer_without_progress_commentary(tmp_path,monk
     monkeypatch.setattr('gateway.platforms.subprocess.run',lambda *a,**kw:SimpleNamespace(returncode=0,stdout='\n'.join(json.dumps(e) for e in events),stderr=''))
     result=platform.complete('default',{'messages':[{'role':'user','content':'Verify scheduled delivery'}]})
     assert result['choices'][0]['message']['content']==final
+
+def test_remote_openclaw_and_models_without_inference(tmp_path):
+    (tmp_path/'.claude').mkdir()
+    (tmp_path/'.claude/settings.json').write_text('{"model":"opus"}')
+    platform = Platform({'workspace':str(tmp_path), 'platform':'mixed', 'runtimes':[
+        dict(id='remote', platform='openclaw', native_id='worker', ssh_host='peer', model='local/model'),
+        dict(id='other', platform='hermes', native_id='default', ssh_host='second', model='route'),
+        dict(id='claude', platform='claude', native_id='default')]}, tmp_path)
+    with patch('gateway.platforms.subprocess.run') as run, patch('gateway.platforms.shutil.which', return_value='/bin/cli'), patch.dict('os.environ', {'ANTHROPIC_MODEL':''}):
+        assert [r['model'] for r in platform.discover()] == ['local/model','route','opus']
+        assert Connector.message(None, {'type':'heartbeat_request'}) == {'type':'heartbeat','payload':{'state':'online'}}
+        run.assert_not_called()
+        run.return_value.returncode = 0
+        run.return_value.stdout = '{"result":{"payloads":[{"text":"reply"}]}}'
+        answer = platform.complete('remote', {'messages':[{'role':'user','content':'private prompt'}]})
+        assert answer['choices'][0]['message']['content'] == 'reply'
+        argv = run.call_args.args[0]
+        assert argv[-2] == 'peer' and 'openclaw agent --agent worker ' in argv[-1]
+        assert 'private prompt' not in str(argv) and 'private prompt' in run.call_args.kwargs['input']

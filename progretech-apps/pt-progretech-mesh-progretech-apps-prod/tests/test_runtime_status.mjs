@@ -13,7 +13,7 @@ test('Factory readiness text never promotes a binding or failed admission to rea
  const unavailable=api.officeReadinessNotice({nativeRuntimeBound:true,nativeRuntimeReady:false,runtimeReady:true,nativeAdmissionReason:'runtime_controls_unavailable'});
  assert.match(unavailable,/admission is unavailable/);assert.doesNotMatch(unavailable,/can accept tasks|provider is ready/);
  assert.match(api.officeReadinessNotice({nativeRuntimeBound:true}),/admission is unavailable/);
- assert.match(api.officeReadinessNotice({}),/Connect your OpenClaw agents/);
+ assert.match(api.officeReadinessNotice({}),/Connect an enrolled agent/);
 });
 test('fleet and Factory use identical state and last-event color',()=>{
  const fleet=[{id:'rend--coder',runtime_id:'coder',state:'idle',transport:'connected',mesh_runtime:{sleeping:false},last_event:{type:'heartbeat',payload:{}}}];
@@ -77,4 +77,25 @@ test('gateway intake roles use their reported runtime rather than a hard-coded m
  const rows=api.factoryRoster([],fleet,'host');
  assert.equal(rows.length,1);assert.equal(rows[0].runtime_id,'research_lead');
  assert.equal(api.factoryRoster(rows,fleet,'host').length,1);
+});
+
+
+test('Factory floor membership follows enrolled fleet across hosts without model-created agents',()=>{
+ const fleet=[{id:'one',runtime_id:'lead',name:'Ada',transport:'connected'},
+ {id:'one--worker',control_center_gateway:'one',runtime_id:'worker',name:'Bea',transport:'connected'},
+ {id:'two',runtime_id:'lead',name:'Cy',transport:'not-connected'},
+ {id:'archived',office_archived:true},{id:'surrogate',office_worker:true}];
+ const result=api.unifiedOffice({agents:[{id:'orchestrator',runtime_id:'lead',isDirector:true},{id:'synthetic',name:'Model-created helper'},{id:'worker-id',runtime_id:'worker'}],tasks:[]},fleet,'one');
+ assert.equal(result.agents.length,3);
+ assert.deepEqual(Array.from(result.agents,a=>a.name),['Ada','Bea','Cy']);
+ assert.equal(result.agents.find(a=>a.name==='Cy').external,true);
+ assert.equal(result.agents.find(a=>a.name==='Cy').office_bound,false);
+ assert.equal(api.indicator(result.agents.find(a=>a.name==='Cy').native).state,'offline');
+ assert.equal(result.agents.find(a=>a.name==='Bea').id,'worker-id');
+ assert.equal(result.agents.some(a=>a.id==='synthetic'),false);
+});
+test('hiding SYS preserves chat progress, replies and failures',()=>{
+ for(const [type,label] of Object.entries({heartbeat:'SYS',user_message:'OUT',message_pending:'WAIT',message_response:'IN',message_error:'ERR'})){
+  assert.equal(api.terminalDirection({type}).label,label);
+ }
 });

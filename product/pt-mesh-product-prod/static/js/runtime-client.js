@@ -42,7 +42,8 @@
   function terminalDirection(message) {
     const type=String(message?.type || 'event'),payload=message?.payload || {};
     const direction=String(payload.direction || '').toLowerCase(),severity=String(payload.severity || '').toLowerCase();
-    if(severity==='error' || type==='direct_error')return {label:'ERR',cls:'dir-err'};
+    if(severity==='error' || type==='direct_error' || type==='message_error')return {label:'ERR',cls:'dir-err'};
+    if(type==='message_pending')return {label:'WAIT',cls:'dir-wait'};
     if(type.startsWith('file_') || type==='file')return {label:'FILE',cls:'dir-file'};
     if(['user_message','group_message'].includes(type) || ['input','out','outbound'].includes(direction))return {label:'OUT',cls:'dir-out'};
     if(['message_response','command_ack'].includes(type) || ['output','in','inbound'].includes(direction))return {label:'IN',cls:'dir-in'};

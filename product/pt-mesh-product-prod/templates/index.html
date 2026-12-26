@@ -47,7 +47,7 @@
       </div>
     </header>
 
-    <main>
+    <p style="padding:12px"><a href="/settings/sources">Fleet data source settings</a></p><main>
       <div class="route-policy-wrap">
         <label for="routePolicy">Connection route</label>
         <select id="routePolicy" aria-label="Connection route">
@@ -77,6 +77,15 @@
             <button class="primary-btn" id="openFleetButton">Open fleet</button>
             <button class="ghost-btn" id="groupRoomButton">Start group room</button>
             <button class="ghost-btn" id="heartbeatButton">Request heartbeat</button>
+            <label>Auto heartbeat for monitored gateway
+              <select class="ghost-btn" id="heartbeatInterval" autocomplete="off">
+                <option value="0">Off</option>
+                <option value="60">Every minute</option>
+                <option value="300">Every 5 minutes</option>
+                <option value="900">Every 15 minutes</option>
+                <option value="3600">Every hour</option>
+              </select>
+            </label>
             <div class="relay-control">
               <button class="ghost-btn" id="accountRelayButton" type="button">Copy account API relay</button>
               <label class="relay-permanent-option"><input id="accountRelayPermanent" type="checkbox" /> Permanent key (no expiry)</label>
@@ -189,6 +198,7 @@
               <option value="mesh">Mesh</option>
               <option value="system">System & tools</option>
             </select>
+            <label><input type="checkbox" id="hideSystemMessages" autocomplete="off"> Hide SYS messages</label>
             <button class="ghost-btn compact" id="requestTaskSnapshot">Task snapshot</button>
             <button class="ghost-btn compact" id="requestTerminalSnapshot">Terminal snapshot</button>
           </div>

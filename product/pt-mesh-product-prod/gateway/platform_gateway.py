@@ -279,6 +279,8 @@ class Connector:
     def message(self, message):
         kind, payload = message.get('type'), message.get('payload', {})
         ident = message.get('request_id')
+        if kind == 'heartbeat_request':
+            return {'type': 'heartbeat', 'payload': {'state': 'online'}}
         if kind == 'factory_control_request':
             try:
                 action = payload.get('action')
@@ -359,6 +361,7 @@ class Connector:
                         result = self.message(message)
                         if result:
                             sender(result)
+                    previous_roster = None
                     next_roster = 0
                     next_release_check = 0
                     while True:
@@ -368,9 +371,10 @@ class Connector:
                                 logging.info('Mesh release changed; reconnecting gateway')
                                 break
                         if time.monotonic() >= next_roster:
-                            send({'type': 'control_center_roster', 'payload': self.roster()})
-                            send({'type': 'heartbeat', 'payload': {'state': 'online', 'runtime': {'hermes': 'Hermes', 'opencode': 'OpenCode', 'openwebui': 'OpenWebUI', 'openai': 'OpenAI-compatible', 'codex': 'Codex', 'claude': 'Claude', 'openclaw': 'OpenClaw', 'harness': 'Harness', 'mixed': 'Mixed native tools'}[self.platform.kind],
-                                'task': 'Gateway connected', 'phase': 'Native platform ready'}})
+                            roster = self.roster()
+                            if roster != previous_roster:
+                                send({'type': 'control_center_roster', 'payload': roster})
+                                previous_roster = roster
                             next_roster = time.monotonic() + 10
                         try:
                             raw = ws.recv()
