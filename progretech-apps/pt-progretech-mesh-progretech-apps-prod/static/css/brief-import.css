@@ -1,0 +1,7 @@
+#brief-import{border:1px solid var(--border,#40556d);border-radius:.7rem;padding:.7rem;min-width:0;overflow-wrap:anywhere}
+#brief-import summary{cursor:pointer;padding:.5rem;font-weight:650}
+#brief-bound[hidden],#brief-import #brief-review[hidden]{display:none}
+#brief-import :is(label,input){min-width:0;max-width:100%}
+#brief-import :focus-visible{outline:3px solid var(--accent,#83d6ff);outline-offset:3px}
+#brief-payload{white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto;margin:.7rem 0;padding:.8rem;border-left:3px solid var(--accent,#83d6ff);font:inherit}
+#brief-import button{min-height:44px;margin-bottom:.6rem}

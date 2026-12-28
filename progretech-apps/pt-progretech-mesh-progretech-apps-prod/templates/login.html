@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/mesh-landing.css', v=build_id) }}">
   <link rel="stylesheet" href="/static/analytics/analytics-consent.css">
   <script defer src="/static/analytics/analytics-consent.js"></script>
+  <script defer src="/static/js/brief-install.js"></script>
 </head>
 <body>
   <header class="wrap">
@@ -59,7 +60,10 @@
           Sign-in is unavailable until the authentication provider is configured.
         </div>
       {% endif %}
-
+        <div class="brief-start">
+          <a href="/static/brief.html">Draft a Factory task offline <span aria-hidden="true">→</span></a>
+          <div>No account needed to draft. <span id="brief-ready" role="status">Preparing offline access…</span></div>
+        </div>
       </div>
     </section>
     <div class="lower">

@@ -1,0 +1,17 @@
+<details id="brief-import">
+  <summary>Open a draft</summary>
+  <p>Choose a private Mesh brief from this device. Review its instructions before using them. The file remains separate from attachments.</p>
+  <label>Mesh brief JSON<input type="file" id="brief-source" accept=".json,application/json"></label>
+  <p role="status" id="brief-message"></p>
+  <div id="brief-review" hidden>
+    <pre id="brief-payload" tabindex="0" aria-label="Draft preview"></pre>
+    <p>Use an empty form. You’ll choose the assignee and dependencies here. Wait for my input will be checked.</p>
+    <button type="button" class="primary-btn" id="brief-apply">Use this brief</button>
+    <button type="button" class="ghost-btn" id="brief-cancel">Discard preview</button>
+  </div>
+</details>
+<div hidden id="brief-bound">
+  <strong id="brief-board"></strong>
+  <p id="brief-notice" role="status"></p>
+  <button type="button" class="ghost-btn" id="brief-remove">Clear imported text</button>
+</div>

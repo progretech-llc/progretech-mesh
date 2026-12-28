@@ -95,3 +95,7 @@ footer.wrap{padding-bottom:18px}
 @media(max-width:700px){
   body .pt-analytics-consent:not([hidden]){font-size:13px;justify-content:flex-start}
 }
+.brief-start{margin-top:1.35rem;font-size:.94rem;line-height:1.55;color:var(--soft)}
+.brief-start a{display:inline-flex;align-items:center;flex-wrap:wrap;gap:.5rem;min-height:44px;color:var(--accent);font-size:1.03rem;font-weight:670}
+.brief-start a:hover{text-decoration:underline;text-underline-offset:.25rem}
+#brief-ready[data-state=ready]{color:var(--accent)}

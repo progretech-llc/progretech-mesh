@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; connect-src 'none'; worker-src 'self'; manifest-src 'self'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0b0d10">
+  <meta name="robots" content="noindex">
+  <title>Factory brief · ProgreTech Mesh</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icons/icon-192.png">
+  <link rel="stylesheet" href="/static/css/brief.css">
+  <script src="/static/js/brief-install.js" defer></script>
+  <script type="module" src="/static/js/brief-editor.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#draft">Skip to draft</a>
+<header>
+  <div class="wrap row">
+    <div class="brand"><svg width="37" height="40" viewBox="0 0 40 44" aria-hidden="true">
+      <path d="M20 3 37 13v18L20 41 3 31V13ZM3 13l17 28 17-28L3 31 20 3l17 28Z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    </svg>ProgreTech <strong>Mesh</strong></div>
+    <span id="network"></span>
+    <a href="/factory" id="connect">Open Factory →</a>
+  </div>
+</header>
+<main class="wrap">
+  <section class="intro">
+    <div>
+      <p class="label">Factory • Local draft</p>
+      <h1>Prepare a task brief.</h1>
+      <p>Turn an idea into a card your team can review. This editor keeps your draft in this tab. Download a copy to resume later.</p>
+    </div>
+    <div class="actions">
+      <button type="button" id="try">Try an example</button>
+      <button type="button" id="reset">Start blank</button>
+    </div>
+  </section>
+  <p id="status" role="status"></p>
+  <div class="workspace">
+    <section class="editor panel" aria-labelledby="draft" id="editor">
+      <h2 id="draft" tabindex="-1">The assignment</h2>
+      <label for="title">Task title</label>
+      <input id="title" maxlength="160" autocomplete="off" placeholder="Name one concrete action" required>
+      <label for="goal">Expected result</label>
+      <textarea id="goal" rows="4" maxlength="4000" autocomplete="off" placeholder="What should be delivered, and who needs it?" required></textarea>
+      <label for="scope">Scope and limits <span>Optional</span></label>
+      <textarea id="scope" rows="3" maxlength="4000" autocomplete="off" placeholder="Which sources are allowed? What must stay unchanged?"></textarea>
+      <label for="checks">Acceptance criteria</label>
+      <p id="criteria-tip">Enter one testable outcome per line.</p>
+      <textarea id="checks" rows="6" maxlength="4000" autocomplete="off" required aria-describedby="criteria-tip"></textarea>
+      <p>Leave out credentials, private conversations and personal data. Choose the gateway and assignee in the connected Factory.</p>
+    </section>
+    <section aria-labelledby="preview" class="review">
+      <div class="panel">
+        <div class="row">
+          <h2 id="preview">Intake preview</h2>
+          <span id="mode" class="label">Draft only</span>
+        </div>
+        <p class="meter"><span id="count">0 checks</span> · <span id="length">0 / 4,000 characters</span></p>
+        <article>
+          <h3 id="card-title"></h3>
+          <pre id="description"></pre>
+        </article>
+        <p id="readiness" role="status"></p>
+        <ul id="issues"></ul>
+        <div class="actions">
+          <button type="button" class="primary" id="save">Download draft</button>
+          <button type="button" id="restore">Open draft</button>
+          <input type="file" id="file" accept=".json,application/json" aria-label="Choose a Mesh brief" hidden>
+        </div>
+        <p>Draft files contain plain text. Keep each copy private. No task is created or queued here.</p>
+        <p id="file-status" role="status"></p>
+      </div>
+      <details class="panel">
+        <summary>How to use this in Factory</summary>
+        <ol>
+          <li>Download your draft as a JSON file. Close this page only after checking the download.</li>
+          <li>Reconnect and open Factory. Sign in, select a verified board and choose <strong>Add to Intake</strong>.</li>
+          <li>Choose <strong>Open a draft</strong> in the empty form. Review the text, choose <strong>Use this brief</strong> and check the board and assignee.</li>
+          <li>Only <strong>Create task</strong> sends the card. Imported drafts start with <strong>Wait for my input</strong> selected.</li>
+        </ol>
+      </details>
+    </section>
+  </div>
+</main>
+<footer class="wrap row">
+  <span id="brief-ready" role="status">Preparing offline access…</span>
+  <span>ProgreTech Mesh · Browser edition</span>
+</footer>
+</body>
+</html>

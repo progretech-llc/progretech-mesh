@@ -28,6 +28,11 @@
       "name": "Open Agents",
       "short_name": "Agents",
       "url": "/#agents"
+    },
+    {
+      "name": "Draft a Factory task",
+      "short_name": "Brief",
+      "url": "/static/brief.html"
     }
   ]
 }

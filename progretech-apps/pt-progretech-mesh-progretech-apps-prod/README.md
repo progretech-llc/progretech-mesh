@@ -10,7 +10,16 @@ For PyCharm use the account relay URL ending in `/v1`, a Mesh key, and an agent 
 
 Above the agent cards, search a displayed name, role, model or runtime and combine it with **Gateway live** or **Not connected**. The count covers visible, non-archived identities and excludes aliases. **Clear filters** restores the full list. Filtering keeps the current monitor, message draft and attachments in place; it does not send a command or change an agent’s state. If status cannot refresh, Mesh labels the last reported roster as unavailable while it reconnects. A disconnected gateway does not establish that native work has stopped.
 
-The PWA caches only its listed public assets. Sign-in, dashboard navigation and operational responses require a network connection; they have no cached HTML fallback. An updated worker waits for existing Mesh windows to close before taking over, preserving ongoing browser sessions.
+## Prepare a Factory task offline
+
+Open the sign-in page while online. Wait for **Brief editor ready offline** before closing the browser or installing from its menu. A worker update waits for existing Mesh windows to close so it can leave active sessions alone. Launch Mesh offline to open the editor, or choose **Draft a Factory task offline** from the sign-in page.
+
+1. Try the fictional inventory example or start blank. Enter a title, expected result, optional limits and one acceptance check per line. The preview shows what the Intake card will say.
+2. Download a private JSON draft before leaving. An incomplete draft can be saved and reopened. Mesh keeps no automatic browser copy. Leave out personal information, credentials and conversations. You can delete downloaded files with your file manager.
+3. Reconnect and open Factory. Sign in and select the intended connected board. Choose **Add to Intake**, then **Open a draft** in the empty form. Select your file and read the entire preview.
+4. Choose **Use this brief**. Review the board, assignee, dependencies and any attachments. The import selects **Wait for my input before starting**. Only **Create task** sends a card to the selected board. You can leave the approval box checked to hold execution until you give input.
+
+If the board changes, return to the original board or clear the imported text. Opening a file never uploads it as an attachment. The editor accepts a Mesh brief JSON file up to 32 KiB. The native form allows 160 characters for the title and 4,000 for the formatted description. Remove duplicate checks and @ mentions before import. The browser editor caches its public interface only. Accounts, terminal sessions, dashboards, agents and operational history require their usual connections. Mesh Offline desktop and a paired dashboard’s direct LAN transport have separate setup requirements.
 
 ## Keep a connected gateway current
 
